@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quota Pebble · AI quota monitor for Claude, Codex and Antigravity</title>
+<meta name="description" content="Track remaining AI quota, reset times and usage trends in a desktop widget for Claude, Codex and Antigravity. Free and open source.">
+<meta name="theme-color" content="#060f20">
+<link rel="icon" href="quota-pebble.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="page.js"></script>
+</head>
+<body>
+<header><div class="wrap">
+<a class="brand" href="#home"><img alt="" src="quota-pebble.png" width="42" height="42">Quota Pebble</a>
+<nav><a href="#preview" data-zh="功能預覽">Preview</a><a href="#download" data-zh="下載">Download</a><a href="https://github.com/jaylooloomi/quota-pebble">GitHub</a><button id="language" type="button">繁中</button></nav>
+</div></header>
+<main id="home">
+<section class="sky">
+<h1 data-zh="還能用多少？|看一眼就知道。">Your AI quota,|at a glance.</h1>
+<p data-zh="在桌面小島查看 Claude、Codex 與 Antigravity 的剩餘額度和重置時間。">See what’s left in Claude, Codex and Antigravity and when each limit resets. Right on your desktop.</p>
+<div class="actions"><a class="cta" href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.32.8/Quota.Pebble.1.32.8.Windows.x64.exe"><svg viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M0 0h9v9H0zm11 0h9v9h-9zM0 11h9v9H0zm11 0h9v9h-9z"/></svg><span data-zh="下載 Windows 版">Download for Windows</span></a><a class="outline" href="#download" data-zh="其他版本">Other versions</a></div>
+<a href="#preview" class="island"><img src="compact-en.png" data-file="compact" width="464" height="76" alt="Claude 57%, Codex 69%, Antigravity 25%"></a>
+<small data-zh="示範資料 · 點選小島預覽">Demo data · Select the island to explore</small>
+</section>
+<section class="wrap feature" id="preview">
+<div><b data-zh="功能預覽">PRODUCT TOUR</b>
+<h2 data-zh="掌握每次重置前的用量">Make each reset count.</h2>
+<div id="choices">
+<button data-view="quota" aria-pressed="true"><strong data-zh="查看剩餘額度">Check your limits</strong><span data-zh="展開小島，比較各服務的短期和每週額度，查看下一次重置時間。">Expand the island to compare short-term and weekly limits across services.</span></button>
+<button data-view="pacing" aria-pressed="false"><strong data-zh="安排使用配速">Pace your usage</strong><span data-zh="設定想保留的額度，判斷現在的使用速度能否撐到下次重置。">Set a reserve and see whether your current pace will last until the next reset.</span></button>
+<button data-view="stage" aria-pressed="false"><strong data-zh="開啟桌面夥伴">Meet your companion</strong><span data-zh="讓桌面寵物陪你工作。需要專注時，用 Ctrl / Command + Alt + Q 隱藏小島。">Keep a companion on your desktop. Hide the island with Ctrl / Command + Alt + Q when you need to focus.</span></button>
+</div></div>
+<figure><img id="screen" src="quota-en.png" data-file="quota" alt="Quota Pebble quota panel"><figcaption data-zh="Windows 實際畫面 · v1.16.10 示範資料">Windows screenshot · v1.16.10 demo data</figcaption></figure>
+</section>
+<section class="wrap notch">
+<img src="notch.png" alt="Windows weather panel with hourly forecast" loading="lazy">
+<div><b data-zh="Windows · 原始碼版">WINDOWS · SOURCE BUILD</b><h2 data-zh="把小島放到螢幕頂端">Dock at the top.</h2><p data-zh="從 main 建置後，在設定開啟「頂部劉海」。移入游標可查看天氣，再切換至額度、任務或訊息。此功能未包含在 v1.32.8。">Build from main and enable Top notch in Settings. Hover for weather, then switch to quotas, tasks or messages. This feature is not included in v1.32.8.</p><a class="guide" href="https://github.com/jaylooloomi/quota-pebble#run-from-source" data-zh="查看建置說明">Build from source</a></div>
+</section>
+<section id="download" class="wrap">
+<b data-zh="MIT 授權 · 免費開源">FREE & OPEN SOURCE · MIT</b>
+<h2 data-zh="選擇桌面版本">Pick your desktop.</h2>
+<p data-zh="用量紀錄保留在裝置上，最多 90 天或 50 MiB。遠端任務監控需另行授權。">Usage history stays on your device for up to 90 days or 50 MiB. Remote task monitoring requires authorization.</p>
+<div class="downloads">
+<a href="https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.32.8"><strong>Windows x64</strong><span data-zh="v1.32.8 · 免安裝 EXE">v1.32.8 · Portable EXE</span></a>
+<a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.16.10/Quota.Pebble.1.16.10.macOS.arm64.zip"><strong>macOS · Apple silicon</strong><span data-zh="v1.16.10 · 舊版 ZIP">v1.16.10 · Earlier ZIP</span></a>
+<a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.16.10/Quota.Pebble.1.16.10.macOS.x64.zip"><strong>macOS · Intel</strong><span data-zh="v1.16.10 · 舊版 ZIP">v1.16.10 · Earlier ZIP</span></a>
+</div>
+<a class="guide" href="https://github.com/jaylooloomi/quota-pebble/releases" data-zh="查看所有版本與校驗碼">All releases and checksums</a>
+</section>
+</main>
+<footer class="wrap"><strong>Quota Pebble</strong><a id="docs" href="https://github.com/jaylooloomi/quota-pebble#readme" data-zh="使用說明">Documentation</a><a href="https://github.com/jaylooloomi/quota-pebble/issues" data-zh="回報問題">Issues</a><a href="https://github.com/jaylooloomi/quota-pebble/blob/main/LICENSE">MIT</a></footer>
+</body></html>
