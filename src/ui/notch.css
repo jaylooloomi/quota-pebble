@@ -46,3 +46,7 @@
 
 #notch h2 span{color:#ffbf45}
 #notch .weather-board>div:last-child b{line-height:16px}
+
+/* Keep the settings actions visible on short work areas in all four locales. */
+.language-notch-row {display:flex;align-items:center;gap:18px}
+.settings .language-notch-row label {flex:1;flex-wrap:nowrap;padding:3px 0}

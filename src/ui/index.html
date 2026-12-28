@@ -54,8 +54,10 @@
         </section>
         <section id="settings" class="settings" hidden aria-label="設定">
           <div class="settings-title">顯示與提醒 <span id="app-version"></span></div>
+          <div class="language-notch-row">
           <label>語言<select id="language" aria-label="語言"><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option></select></label>
-          <label id="notch-option" hidden><span></span><input type="checkbox" id="notch-mode" role="switch"></label>
+          <label id="notch-option" data-localized-text hidden><span></span><input type="checkbox" id="notch-mode" role="switch"></label>
+          </div>
           <div class="settings-service-grid">
           <label>開機自動啟動<input type="checkbox" id="autoStart" role="switch"></label>
           <label>保持最上層<input type="checkbox" id="alwaysOnTop" role="switch"></label>
