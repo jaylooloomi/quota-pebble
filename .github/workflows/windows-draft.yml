@@ -1,0 +1,60 @@
+name: Prepare Windows v1.33.0 draft assets
+on:
+  push:
+    branches: [packaging/windows-1.33.0]
+    paths: [.github/workflows/windows-draft.yml]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: db7ebe84b39d292fb233a119aa576fa8f957be6e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: node scripts/notch-test.cjs
+      - run: npx --no-install electron-builder --win portable --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Smoke test the packaged application
+        run: |
+          $env:QUOTA_PACKAGED_EXE = (Resolve-Path 'release/win-unpacked/Quota Pebble.exe').Path
+          node scripts/desktop-test.cjs
+      - name: Create checksums
+        shell: bash
+        run: |
+          cd release
+          mv 'Quota Pebble 1.33.0.exe' Quota.Pebble.1.33.0.Windows.x64.exe
+          sha256sum Quota.Pebble.1.33.0.Windows.x64.exe | tee SHA256SUMS-Windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable
+          path: |
+            release/Quota.Pebble.1.33.0.Windows.x64.exe
+            release/SHA256SUMS-Windows.txt
+          if-no-files-found: error
+  upload:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable
+      - name: Verify and attach to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh api repos/$GH_REPO/releases/500840878 --jq '.draft and .tag_name=="v1.33.0"')" = true
+          sha256sum -c SHA256SUMS-Windows.txt
+          gh release upload v1.33.0 Quota.Pebble.1.33.0.Windows.x64.exe SHA256SUMS-Windows.txt
