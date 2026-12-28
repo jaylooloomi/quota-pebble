@@ -1,5 +1,5 @@
 <h1 align="center">Quota Pebble <img src="src/ui/icons/quota-pebble.png" width="36" height="36" alt="Lavender-spotted hatching egg logo"></h1>
-<p align="center"><b>三家 AI 訂閱，一顆桌面小島。</b><br>隨時知道 Claude、Codex 和 Antigravity 還能用多少、何時重置。用配速把額度留到需要的時候，也能查看已授權遠端裝置上的 AI 任務。</p>
+<p align="center"><b>AI 額度，一眼掌握。</b><br>用一顆桌面小島查看 Claude、Codex 和 Antigravity 的剩餘額度、重置時間與任務進度。</p>
 <!-- project-badges -->
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3b82f6?style=flat"></a>
@@ -11,7 +11,7 @@
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://github.com/jaylooloomi/quota-pebble/releases/latest">下載 Windows x64</a> · <a href="README.md">English</a></p>
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW">產品首頁</a> · <a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW#preview">互動預覽</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/latest">下載 Windows x64</a> · <a href="README.md">English</a></p>
 
 <p align="center"><a href="#遠端任務"><img src="docs/remote/remote-badge.svg" width="202" height="38" alt="Windows 支援 Claude Code、Codex、Antigravity 遠端任務監控"></a></p>
 
@@ -23,6 +23,14 @@
 - **安排用量**。配速可調整保留比例，預設為總配額的 10%。使用趨勢支援近 8 小時、1 天、7 天、30 天，可切換相對變化與絕對比例。紀錄在本機保存，最多 90 天／50 MiB。[趨勢計算方式](https://github.com/jaylooloomi/quota-pebble/blob/v1.32.3/docs/relative-usage-trends.md)
 - **追蹤任務**。在「任務」分頁查看本機與已授權遠端裝置的狀態和來源，支援的完成及閒置事件會顯示提醒。
 - **調整桌面小島**。可排序、隱藏服務、貼齊螢幕邊緣、保持最上層及選擇桌面寵物。支援繁中、英文、日文和韓文。按 `Ctrl／Command + Alt + Q` 顯示或隱藏。
+
+### Windows 頂部劉海
+
+從 [main 原始碼](#從原始碼執行) 建置後，在 **設定 → 頂部劉海** 啟用。將游標移到螢幕頂部中央查看逐時天氣，點選圖示切換至額度、任務、訊息或設定。預設仍是浮動小島。**v1.32.8 的下載檔尚未包含這項功能。**
+
+天氣查詢會將所選城市的座標傳送至 Open-Meteo，搜尋時會傳送輸入的地名。程式不會自動讀取裝置位置。
+
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW"><img src="website/notch.png" width="650" alt="頂部劉海天氣頁 · 示範資料"></a></p>
 
 <details>
 <summary>觀看介紹動畫</summary>
@@ -86,3 +94,5 @@ npm run test:coverage
 作者 Arthur Wang（[@jaylooloomi](https://github.com/jaylooloomi)）。歡迎透過 [Issues](https://github.com/jaylooloomi/quota-pebble/issues) 或 Pull Request 分享回饋與貢獻。
 
 本專案採用 [MIT 授權](LICENSE)。再散布時須保留原著作權及 MIT 授權聲明。[第三方聲明](THIRD_PARTY_NOTICES.md)
+
+相關主題 · [claude-code](https://github.com/topics/claude-code) · [codex](https://github.com/topics/codex) · [antigravity](https://github.com/topics/antigravity) · [quota-monitor](https://github.com/topics/quota-monitor) · [desktop-widget](https://github.com/topics/desktop-widget) · [dynamic-island](https://github.com/topics/dynamic-island)

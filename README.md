@@ -1,5 +1,5 @@
 <h1 align="center">Quota Pebble <img src="src/ui/icons/quota-pebble.png" width="36" height="36" alt="Lavender-spotted hatching egg logo"></h1>
-<p align="center"><b>Three AI subscriptions. One tiny island.</b><br>See how much quota is left in Claude, Codex, and Antigravity and when it resets. Pace your usage and follow tasks on authorized remote devices.</p>
+<p align="center"><b>Your AI quota, at a glance.</b><br>Track remaining quota, reset times and tasks for Claude, Codex and Antigravity from one desktop island.</p>
 <!-- project-badges -->
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3b82f6?style=flat"></a>
@@ -11,7 +11,7 @@
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://github.com/jaylooloomi/quota-pebble/releases/latest">Download for Windows x64</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/latest">Download for Windows x64</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><a href="#remote-tasks"><img src="docs/remote/remote-badge.svg" width="202" height="38" alt="Windows remote task monitoring for Claude Code, Codex, and Antigravity"></a></p>
 
@@ -23,6 +23,14 @@
 - **Plan usage** with an adjustable reserve (10% by default). Usage trends offer 8 hours, 1 day, 7 days, and 30 days, with relative change or absolute quota percentage. History stays on your device for up to 90 days / 50 MiB. [Trend details](https://github.com/jaylooloomi/quota-pebble/blob/v1.32.3/docs/relative-usage-trends.md)
 - **Follow tasks** on this device or an authorized remote device. The Tasks tab shows status and source, with reminders for supported completion or idle transitions.
 - **Customize the island** with provider order, visibility, screen-edge snapping, always-on-top, and optional desktop companions. The interface supports Traditional Chinese, English, Japanese, and Korean. Press `Ctrl / Command + Alt + Q` to show or hide it.
+
+### Windows top notch
+
+[Build from main](#run-from-source), then turn on **Settings → Top notch**. Hover at the top center of the screen for hourly weather. Use the icons to open quotas, tasks, messages or settings. The floating island remains the default. **The v1.32.8 download does not include this feature.**
+
+Weather requests send the selected city's coordinates to Open-Meteo. City searches send the place name you enter. The app does not request your device location.
+
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/"><img src="website/notch.png" width="650" alt="Top notch weather panel with demo data"></a></p>
 
 <details>
 <summary>Watch the introduction</summary>
@@ -86,3 +94,5 @@ npm run test:coverage
 Created by Arthur Wang ([@jaylooloomi](https://github.com/jaylooloomi)). Feedback and contributions are welcome through [Issues](https://github.com/jaylooloomi/quota-pebble/issues) or pull requests.
 
 Licensed under [MIT](LICENSE). Redistribution requires retaining the original copyright and MIT permission notices. [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+Topics · [claude-code](https://github.com/topics/claude-code) · [codex](https://github.com/topics/codex) · [antigravity](https://github.com/topics/antigravity) · [quota-monitor](https://github.com/topics/quota-monitor) · [desktop-widget](https://github.com/topics/desktop-widget) · [dynamic-island](https://github.com/topics/dynamic-island)
