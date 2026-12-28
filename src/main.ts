@@ -1,3 +1,6 @@
+import {watchFullscreen} from './notch-visibility';
+import {weather} from './weather';
+import {notchBounds} from './window-position';
 import {taskSourceDiagnostics} from './task-source-diagnostics';
 import {ClaudeWebSession} from './claude-web-session';
 import {PetMessages} from './pet-messages';
@@ -27,6 +30,7 @@ import { homedir } from 'node:os';
 import { ProviderError, ProviderId, ProviderState, providerIds, Reading } from './model';
 const demo = process.argv.includes('--demo');
 const testing = process.argv.includes('--test-mode');
+const notchSupported=process.platform==='win32'||(demo&&testing&&process.argv.includes('--test-notch'));
 const { translate, normalizeLocale } = require('./ui/i18n');
 const t = (value: string) => translate(value, settings.locale);
 let updateTrayMenu = () => {};
@@ -36,7 +40,7 @@ if (testing) {
   app.setPath('userData', testData);
 }
 const petBackgrounds = ["meteor","meteor-day","cloud-day","cloud-night","sakura-day","sakura-night","coast-day","coast-night","snow-day","snow-night","greenhouse-day","greenhouse-night"] as const;
-type Settings = { taskCompletionNotifications:boolean; compactTaskSummary:boolean; petCharacter:'claude'|'codex'|'gemini'|'octopus'|'random'; petPlacement:'stage'|'title'; autoStart:boolean; petBackground:typeof petBackgrounds[number]; petRoam:boolean; petStyle:'smooth'; petIdle:boolean;petAlerts:boolean; morningHelloEnabled:boolean; morningHelloTime:string; locale: 'zh-TW' | 'en' | 'ja' | 'ko'; remaining: boolean; pacing: boolean; reserveDefaultsVersion:3; reservePercent: Record<ProviderId, number>; paceWindows: Partial<Record<ProviderId, string>>; alwaysOnTop: boolean; notifications: boolean; visible: Record<ProviderId, boolean>; enabled: Record<ProviderId, boolean>; order: string[]; googleSource: 'antigravity' | 'code_assist'; presentationVersion:2; dock?:Dock; x?: number; y?: number };
+type Settings = { notch?:boolean; taskCompletionNotifications:boolean; compactTaskSummary:boolean; petCharacter:'claude'|'codex'|'gemini'|'octopus'|'random'; petPlacement:'stage'|'title'; autoStart:boolean; petBackground:typeof petBackgrounds[number]; petRoam:boolean; petStyle:'smooth'; petIdle:boolean;petAlerts:boolean; morningHelloEnabled:boolean; morningHelloTime:string; locale: 'zh-TW' | 'en' | 'ja' | 'ko'; remaining: boolean; pacing: boolean; reserveDefaultsVersion:3; reservePercent: Record<ProviderId, number>; paceWindows: Partial<Record<ProviderId, string>>; alwaysOnTop: boolean; notifications: boolean; visible: Record<ProviderId, boolean>; enabled: Record<ProviderId, boolean>; order: string[]; googleSource: 'antigravity' | 'code_assist'; presentationVersion:2; dock?:Dock; x?: number; y?: number };
 let settings: Settings = { taskCompletionNotifications:true, compactTaskSummary:true, petCharacter:'claude', petPlacement:'stage', autoStart:true, petBackground:'meteor', petRoam:!demo, petStyle:'smooth', petIdle:!demo,petAlerts:!demo, morningHelloEnabled:true, morningHelloTime:'08:00', locale:'zh-TW', remaining: true, pacing:false, reserveDefaultsVersion:3, reservePercent:{claude:10,codex:10,gemini:10}, paceWindows:{}, alwaysOnTop: true, notifications: true, visible: { claude:true, codex:true, gemini:true }, enabled: { claude: true, gemini: true, codex: true }, order: ['claude','codex','gemini'], googleSource:'antigravity', presentationVersion:2 };
 function validOrder(raw: unknown): raw is string[] {
   return Array.isArray(raw) && raw.length >= 3 && raw.length <= 23 && new Set(raw).size === raw.length && providerIds.every(id=>raw.includes(id)) && raw.every(id => providerIds.includes(id) || (typeof id === 'string' && /^claude-account-[0-9a-f-]{36}$/.test(id)));
@@ -44,7 +48,45 @@ function validOrder(raw: unknown): raw is string[] {
 let win: BrowserWindow;
 let tray: Tray;
 let topTimer:NodeJS.Timeout|undefined;
-function maintainTop(){if(!win||win.isDestroyed()||!win.isVisible()||!settings.alwaysOnTop)return;if(!win.isAlwaysOnTop())win.setAlwaysOnTop(true);win.moveTop();}
+let stopFullscreen:(()=>void)|undefined;
+let covered=false,notchHit=false;
+function syncHit(){
+  const ignore=covered||!!settings.notch&&!expanded&&!notchHit;
+  win.setIgnoreMouseEvents(ignore);
+}
+// Transparent windows may miss forwarded mouse moves after focus or display changes.
+// Only pass local coordinates to the renderer while the pointer is over this window.
+let pointerTimer:NodeJS.Timeout|undefined;
+function configurePointer(){
+  clearInterval(pointerTimer);
+  if(!settings.notch||(testing&&!process.argv.includes('--test-native-notch')))return;
+  let last='';
+  pointerTimer=setInterval(()=>{
+    if(expanded||covered||win.isDestroyed()||!win.isVisible()){last='';return;}
+    const cursor=screen.getCursorScreenPoint(),box=win.getBounds();
+    const x=cursor.x-box.x,y=cursor.y-box.y;
+    const inside=x>=0&&x<box.width&&y>=0&&y<box.height;
+    const key=inside?x+','+y:'outside';
+    if(key===last||win.webContents.isLoadingMainFrame())return;
+    last=key;
+    win.webContents.send('notch-pointer',inside?{x,y}:null);
+  },50);
+}
+function configureFullscreen(){
+  configurePointer();
+  stopFullscreen?.();
+  stopFullscreen=undefined;
+  if(covered){covered=false;win.setOpacity(1);syncHit();}
+  if(process.platform==='win32'&&settings.notch&&(!testing||process.argv.includes('--test-native-notch'))){
+    stopFullscreen=watchFullscreen(win,hidden=>{
+      covered=hidden;
+      win.setOpacity(hidden?0:1);
+      syncHit();
+      if(!hidden)maintainTop();
+    });
+  }
+}
+function maintainTop(){if(covered||!win||win.isDestroyed()||!win.isVisible()||!settings.alwaysOnTop)return;if(!win.isAlwaysOnTop())win.setAlwaysOnTop(true);win.moveTop();}
 let expanded = false;
 let quitting = false;
 let paused = false;
@@ -75,6 +117,7 @@ function readSettings() {
   if (demo && !testing) return;
   try {
     const s = JSON.parse(readFileSync(path.join(app.getPath('userData'), 'preferences.json'), 'utf8'));
+    settings.notch=notchSupported&&s.notch===true;
     if (validOrder(s.order)) settings.order = [...s.order];
     settings.locale=normalizeLocale(s.locale);
     if(['claude','codex','gemini','octopus','random'].includes(s.petCharacter))settings.petCharacter=s.petCharacter;
@@ -96,7 +139,7 @@ let accounts:Accounts;
 let autoReconnect:AutoReconnect|undefined;
 let diagnostics:Diagnostics|undefined;
 let morningHello:MorningHello|undefined;
-function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), platform: process.platform }; }
+function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, platform: process.platform }; }
 function publish() {
   persistRateLimits();
   if(taskMonitor)taskPeak?.observe(taskMonitor.snapshot(),!paused);
@@ -126,6 +169,7 @@ let dragTimer:NodeJS.Timeout|undefined;
 let userDragging=false;
 function applyBounds(bounds:Rect){const current=win.getBounds();expectedBounds=bounds;if(['x','y','width','height'].some(key=>current[key as keyof Rect]!==bounds[key as keyof Rect]))win.setBounds(bounds);}
 function settlePosition(){
+  if(settings.notch)return;
   if(!win||win.isDestroyed())return;
   const bounds=win.getBounds();if(expectedBounds&&bounds.x===expectedBounds.x&&bounds.y===expectedBounds.y)return;
   const result=snapWindow(bounds,screen.getDisplayMatching(bounds).workArea);settings.dock=result.dock;
@@ -135,11 +179,12 @@ function reposition() {
   if(!win||win.isDestroyed()||userDragging)return;
   const bounds = win.getBounds();
   const area = screen.getDisplayMatching(bounds).workArea;
+  if(settings.notch)return applyBounds(notchBounds(area,expanded,panelHeight));
   const width = Math.min(464, area.width);
   const height = Math.min(expanded ? panelHeight : 76+petHeight, area.height);
   applyBounds(fitWindow(bounds,area,width,height,settings.dock));
 }
-function setExpanded(value: boolean) { expanded = value; reposition(); publish(); }
+function setExpanded(value: boolean) { expanded = value; if(settings.notch){notchHit=false;syncHit();} reposition(); publish(); }
 const external: Record<string, string> = {
   claude: 'https://claude.ai/settings/usage', codex: 'https://chatgpt.com/codex/settings/usage',
   gemini: 'https://antigravity.google/docs/cli/commands/usage',
@@ -165,6 +210,10 @@ function demoReading(id: ProviderId): Reading {
 function installHandlers() {
   // Only our trusted local renderer may call IPC. No arbitrary URLs, commands or paths.
   for (const [channel, handler] of Object.entries({
+    'weather': (_event:any,input:unknown)=>demo||testing?null:weather(input),
+    'notch-hit': (_event:any,inside:unknown)=>{
+      if(settings.notch&&!expanded&&typeof inside==='boolean'){notchHit=inside;syncHit();}
+    },
     'get-state': () => snapshot(),
     'pet-feed-configure':(_event:any,action:unknown,value:unknown)=>{try{petMessages.configure(action,value);return{ok:true};}catch{return{ok:false};}},
     'pet-message-preview':()=>petMessages.preview(),
@@ -186,6 +235,13 @@ function installHandlers() {
     'open-provider': async (_event: any, id: unknown) => { if (typeof id === 'string' && external[id]) await shell.openExternal(external[id]!); },
     'settings': (_event: any, patch: any) => {
       if (!patch || typeof patch !== 'object') return;
+      if(notchSupported&&typeof patch.notch==='boolean'&&patch.notch!==settings.notch){
+        settings.notch=patch.notch;
+        notchHit=false;configureFullscreen();
+        if(!settings.notch&&settings.x!=null&&settings.y!=null)win.setPosition(settings.x,settings.y);
+        expanded=false;syncHit();
+        reposition();
+      }
       if(typeof patch.autoStart==='boolean')patch={...patch,autoStart:syncLoginStartup(app,patch.autoStart,{platform:process.platform,packaged:app.isPackaged,demo,testing,executable:process.execPath})};
       if(typeof patch.morningHelloEnabled==='boolean')settings.morningHelloEnabled=patch.morningHelloEnabled;
       if(typeof patch.morningHelloTime==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(patch.morningHelloTime))settings.morningHelloTime=patch.morningHelloTime;
@@ -322,12 +378,12 @@ else {
     );
     petMessageWindow=new PetMessageWindow(win,id=>petMessages.acknowledge(id),()=>!!taskBubble?.isVisible);
     taskBubble=new TaskBubble(win,id=>{setExpanded(true);win.show();win.webContents.send('task-focus',id);},(kind,provider,stage)=>diagnostics?.taskNotice(kind,provider,stage));taskBubble.configure(settings.locale,settings.taskCompletionNotifications);
-    win.setMenu(null); reposition();
+    win.setMenu(null); reposition(); configureFullscreen();
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', event => event.preventDefault());
     win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     win.on('close', event => { if (!quitting) { event.preventDefault(); win.hide(); } });
-    win.on('will-move',()=>{win.webContents.send('pet-suspend','drag');expectedBounds=undefined;settings.dock=undefined;userDragging=true;});
+    win.on('will-move',event=>{if(settings.notch){event.preventDefault();return;}win.webContents.send('pet-suspend','drag');expectedBounds=undefined;settings.dock=undefined;userDragging=true;});
     win.on('hide',()=>win.webContents.send('pet-suspend','hide'));
     win.on('show',()=>{maintainTop();win.webContents.send('pet-suspend','resume');});
     win.on('blur',()=>{setTimeout(maintainTop,100);});
@@ -356,6 +412,6 @@ else {
       if(!demo&&morningHello){const current:any=snapshot();void morningHello.tick(settings.morningHelloEnabled,settings.morningHelloTime,['claude',...current.accounts.map((a:any)=>a.id)].map((id:string)=>({id,state:current.providers[id],pending:current.auth[id]?.pending})),paused);}
     }, 5000);
   });
-  app.on('before-quit', () => { quitting = true;petMessageWindow?.close();petMessages?.close(); taskBubble?.close();taskMonitor?.close();clearInterval(interval);clearInterval(topTimer); clearTimeout(dragTimer); accounts?.close();providers?.close(); globalShortcut.unregisterAll(); saveSettings(); });
+  app.on('before-quit', () => { clearInterval(pointerTimer);stopFullscreen?.();quitting = true;petMessageWindow?.close();petMessages?.close(); taskBubble?.close();taskMonitor?.close();clearInterval(interval);clearInterval(topTimer); clearTimeout(dragTimer); accounts?.close();providers?.close(); globalShortcut.unregisterAll(); saveSettings(); });
   app.on('window-all-closed', () => { if (quitting) app.quit(); });
 }

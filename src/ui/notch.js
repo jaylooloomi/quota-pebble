@@ -1,0 +1,154 @@
+(() => {
+ const api=window.quota;
+ const option=document.getElementById('notch-option'), toggle=document.getElementById('notch-mode');
+ const root=document.createElement('aside');
+ root.id='notch';root.setAttribute('data-localized-text','');root.hidden=true;
+ root.innerHTML=`
+ <svg class="rim" width="100%" height="100%"><path/></svg>
+ <button class="peek"><img src="icons/quota-pebble.png" alt=""><i></i><b></b></button>
+ <section class="forecast">
+ <nav><strong></strong>
+ <button data-view="quota"><svg><use href="#i-chart"/></svg></button>
+ <button data-view="tasks"><svg><use href="#i-tasks"/></svg></button>
+ <button data-view="messages"><svg><use href="#i-message"/></svg></button>
+ <button data-view="settings"><svg><use href="#i-settings"/></svg></button>
+ <button class="fold">⌃</button></nav>
+ <div class="weather-board" aria-live="polite"></div>
+ <div class="places"></div>
+ <form hidden><input maxlength="64" required><button>↵</button><button type="button">×</button><div></div></form>
+ </section>`;
+ document.body.append(root);
+ const q=s=>root.querySelector(s),board=q('.weather-board'),form=q('form'),rim=q('path');
+ const strings={
+ 'zh-TW':['頂部劉海','天氣','額度','任務','訊息','設定','收合','逐時預報','未來幾天','濕度','風速','體感','搜尋城市','離線','過期','找不到城市'],
+ en:['Top notch','Weather','Quota','Tasks','Messages','Settings','Collapse','Hourly','Next days','Humidity','Wind','Feels','Search city','Offline','Stale','No cities found'],
+ ja:['上部ノッチ','天気','使用量','タスク','メッセージ','設定','閉じる','時間別','週間予報','湿度','風速','体感','都市検索','オフライン','期限切れ','該当なし'],
+ ko:['상단 노치','날씨','사용량','작업','메시지','설정','접기','시간별','예보','습도','풍속','체감','도시 검색','오프라인','오래됨','결과 없음']
+ };
+ let locale,t,active=false,open=false,hit,timer,last=0,seq=0;
+ const cities=[['Taipei',25.04,121.56],['Tokyo',35.68,139.69],['Paris',48.86,2.35],['New York',40.71,-74]].map(([name,latitude,longitude])=>({name,latitude,longitude}));
+ let city=cities[0];
+ try{
+   const saved=JSON.parse(localStorage.getItem('notchCity'));
+   if(typeof saved?.name==='string'&&Number.isFinite(saved.latitude)&&Number.isFinite(saved.longitude)){
+     city=cities.find(c=>c.name===saved.name)??saved;
+     if(!cities.includes(city))cities.push(city);
+   }
+ }catch{}
+ function node(parent,tag,text){
+   const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;
+ }
+ function select(c){
+   if(!cities.includes(c)){if(cities.length===5)cities.pop();cities.push(c);}
+   city=c;form.hidden=true;localStorage.setItem('notchCity',JSON.stringify(c));load();
+ }
+ function places(){
+   const row=q('.places');row.replaceChildren();
+   cities.forEach(c=>{
+     const b=node(row,'button',c.name);b.title=c.name;b.classList.toggle('chosen',city===c);b.onclick=()=>select(c);
+   });
+   const add=node(row,'button','＋');add.title=t[12];add.onclick=()=>{
+     form.hidden=false;form.querySelector('div').replaceChildren();q('input').focus();
+   };
+   node(row,'small','Weather by Open-Meteo · GeoNames');
+ }
+ form.querySelector('[type=button]').onclick=()=>form.hidden=true;
+ form.onsubmit=async e=>{
+   e.preventDefault();
+   const results=form.querySelector('div'),name=q('input').value;
+   results.textContent='…';
+   const found=await api.weather(name);
+   if(name!==q('input').value)return;
+   results.textContent=found?.length?'':found?t[15]:t[13];
+   found?.forEach(c=>{
+     const b=node(results,'button',c.name);b.type='button';b.onclick=()=>select(c);
+   });
+ };
+ function symbol(code,day=true){
+   return code===0?(day?'☀':'☾'):code<=2?'🌤':code<=3?'☁':code<=48?'🌫':code>=95?'⛈':(code>=71&&code<=77)||code===85||code===86?'❄':'🌧';
+ }
+ const deg=v=>v==null?'—':Math.round(v)+'°';
+ async function load(){
+   const request=++seq;last=Date.now();places();board.textContent='…';
+   const result=await api.weather(city);
+   if(seq!==request)return;
+   if(result?.stale)last=0;
+   if(!result){last=0;board.textContent=city.name+' · '+t[13];return;}
+   const {current:c,hourly:h,daily:d}=result.data;
+   board.replaceChildren();
+   const now=node(board,'div','');
+   node(now,'strong',city.name+' · '+c.time.slice(11)+(result.stale?' · '+t[14]:''));
+   const temp=node(now,'h2','');node(temp,'span',symbol(c.weather_code,c.is_day));temp.append(' '+deg(c.temperature_2m));
+   node(now,'small',t[11]+' '+deg(c.apparent_temperature)+' · '+t[9]+' '+c.relative_humidity_2m+'%');
+   node(now,'small',t[10]+' '+Math.round(c.wind_speed_10m)+' km/h');
+   const hours=node(board,'div','');node(hours,'strong',t[7]);
+   const strip=node(hours,'div',''),start=h.time.findIndex(v=>v>c.time);
+   for(let i=start;i>=0&&i<Math.min(start+8,h.time.length);i++){
+     const hour=+h.time[i].slice(11,13),col=node(strip,'div',hour);
+     node(col,'em',symbol(h.weather_code[i],h.is_day?.[i]??(hour>=6&&hour<18)));node(col,'b',deg(h.temperature_2m[i]));
+   }
+   const days=node(board,'div','');node(days,'strong',t[8]);
+   d.time.slice(0,4).forEach((date,i)=>{
+     const line=node(days,'div',new Date(date+'T12:00').toLocaleDateString(locale,{weekday:'short'}));
+     node(line,'b',symbol(d.weather_code[i])+' '+deg(d.temperature_2m_max[i])+' '+deg(d.temperature_2m_min[i]));
+   });
+ }
+ function draw(){
+   const w=root.clientWidth,h=root.clientHeight-7,r=Math.min(26,h/3);
+   rim.setAttribute('d',`M0 1 Q12 1 12 13 V${h-r} q0 ${r} ${r} ${r} H${w-12-r} q${r} 0 ${r} -${r} V13 Q${w-12} 1 ${w} 1 V-5 H0Z`);
+ }
+ new ResizeObserver(draw).observe(root);
+ function change(value){
+   clearTimeout(timer);
+   if(open===value)return;
+   open=value;q('.peek').inert=open;root.classList.toggle('wide',open);q('.forecast').inert=!open;
+   if(!open){form.hidden=true;q('input').blur();}
+   else if(Date.now()-last>600000)load();
+ }
+ function pointer(inside){
+   if(!active||inside===hit)return;
+   hit=inside;api.notchHit(hit);clearTimeout(timer);
+   if(hit)change(true);
+   else timer=setTimeout(()=>change(false),320);
+ }
+ function track(x,y){
+   if(!active)return;
+   const box=root.getBoundingClientRect();
+   pointer(rim.isPointInFill(new DOMPoint(x-box.x,y-box.y)));
+ }
+ api.onNotchPointer(point=>point?track(point.x,point.y):pointer(false));
+ window.addEventListener('mousemove',e=>track(e.clientX,e.clientY));
+ document.documentElement.addEventListener('mouseleave',()=>pointer(false));
+ q('.forecast').inert=true;
+ q('.peek').onclick=()=>change(true);
+ q('.fold').onclick=()=>{change(false);pointer(false);};
+ root.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
+   const view=b.dataset.view;
+   setView(view==='settings'?'quota':view);
+   if(view==='settings')document.getElementById('settings-toggle').click();
+   api.expand(true);
+ });
+ toggle.onchange=()=>api.settings({notch:toggle.checked});
+ setInterval(()=>{if(active&&open&&Date.now()-last>=900000)load();},60000);
+ window.PebbleNotch={update(state){
+   const enabled=state.notchSupported&&state.settings.notch;
+   option.hidden=!state.notchSupported;toggle.checked=!!enabled;
+   if(locale!==state.settings.locale||!t){
+     locale=state.settings.locale;t=strings[locale]??strings.en;
+     option.firstElementChild.textContent=t[0];q('strong').textContent=t[1];q('input').placeholder=t[12];
+     root.querySelectorAll('nav button').forEach((b,i)=>b.title=t[i+2]);last=0;if(open)load();
+   }
+   document.body.classList.toggle('top-panel',!!enabled&&state.expanded);
+   const show=!!enabled&&!state.expanded;
+   if(show!==active){
+     active=show;root.hidden=!active;document.body.classList.toggle('notched',active);
+     clearTimeout(timer);change(false);hit=undefined;
+     if(active){draw();pointer(false);}
+   }
+   if(active){
+     const meter=document.querySelector('.compact-provider:not([hidden]) .mini-value:not(.unknown)');
+     q('.peek b').textContent=meter?.textContent??'•••';
+     q('.peek').title=meter?.closest('button')?.dataset.provider??t[1];
+   }
+ }};
+})();
