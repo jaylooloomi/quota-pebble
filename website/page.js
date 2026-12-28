@@ -18,7 +18,6 @@ function render(){
   for(const el of document.querySelectorAll('[data-file]'))el.src=el.dataset.file+'-'+locale+'.png';
   screenImage.alt=choices.find(b=>b.getAttribute('aria-pressed')==='true').querySelector('strong').textContent;
   document.querySelector('#docs').href=repo+(zh?'/blob/main/README.zh-TW.md':'#readme');
-  document.querySelector('.notch a').href=repo+(zh?'/blob/main/README.zh-TW.md#從原始碼執行':'#run-from-source');
 }
 language.onclick=()=>{
   zh=!zh;

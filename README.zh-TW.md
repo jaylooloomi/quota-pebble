@@ -11,7 +11,7 @@
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW">產品首頁</a> · <a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW#preview">互動預覽</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/latest">下載 Windows x64</a> · <a href="README.md">English</a></p>
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW">產品首頁</a> · <a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW#preview">互動預覽</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.33.0/Quota.Pebble.1.33.0.Windows.x64.exe">下載 Windows x64 · v1.33.0</a> · <a href="README.md">English</a></p>
 
 <p align="center"><a href="#遠端任務"><img src="docs/remote/remote-badge.svg" width="202" height="38" alt="Windows 支援 Claude Code、Codex、Antigravity 遠端任務監控"></a></p>
 
@@ -26,7 +26,7 @@
 
 ### Windows 頂部劉海
 
-從 [main 原始碼](#從原始碼執行) 建置後，在 **設定 → 頂部劉海** 啟用。將游標移到螢幕頂部中央查看逐時天氣，點選圖示切換至額度、任務、訊息或設定。預設仍是浮動小島。**v1.32.8 的下載檔尚未包含這項功能。**
+在 Windows v1.33.0 開啟 **設定 → 頂部劉海**。將游標移到螢幕頂部中央查看逐時天氣，點選圖示切換至額度、任務、訊息或設定。預設仍是浮動小島。
 
 天氣查詢會將所選城市的座標傳送至 Open-Meteo，搜尋時會傳送輸入的地名。程式不會自動讀取裝置位置。
 
@@ -41,7 +41,7 @@
 
 ## 三步開始
 
-1. 下載並執行[最新版 Windows x64 免安裝 EXE](https://github.com/jaylooloomi/quota-pebble/releases/latest)。macOS 可從 [v1.16.10 發布頁](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10)下載 Apple 晶片或 Intel 對應的 ZIP。
+1. 下載並執行[v1.33.0 Windows x64 免安裝 EXE](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.33.0/Quota.Pebble.1.33.0.Windows.x64.exe)。macOS 可從 [v1.16.10 發布頁](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10)下載 Apple 晶片或 Intel 對應的 ZIP。
 2. 在「帳號」連接需要的服務。Windows v1.32.3 會用 Google Chrome 專用視窗登入 Claude。Pebble 辨識到登入完成後會關閉視窗，再確認帳號與組織並同步配額。若視窗仍開著，手動關閉即可接續同步。
 3. 到「配額」查看用量和重置時間，切到「配速」規劃用量，或到「任務」看執行狀態。
 
