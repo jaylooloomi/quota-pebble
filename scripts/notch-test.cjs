@@ -1,0 +1,100 @@
+const { _electron: electron } = require('playwright');
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+(async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-notch-'));
+ const launch=()=>electron.launch({args:['.','--demo','--test-mode','--test-notch'],env:{...process.env,QUOTA_TEST_DATA:dir}});
+ let app=await launch();
+ try{
+ let page=await app.firstWindow(),errors=[];
+ page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
+ await page.waitForSelector('#mini-claude');
+ await app.evaluate(({ipcMain})=>{
+   ipcMain.removeHandler('weather');
+   ipcMain.handle('weather',(_,city)=>{
+     if(typeof city==='string')return [{name:'London',latitude:51,longitude:0}];
+     if(city.name==='Tokyo')return null;
+     const hours=Array.from({length:24},(_,i)=>'2026-05-11T'+String(i).padStart(2,'0')+':00');
+     return {data:{current:{time:hours[11],temperature_2m:10,apparent_temperature:11,relative_humidity_2m:83,wind_speed_10m:7,weather_code:0,is_day:1},
+       hourly:{time:hours,temperature_2m:hours.map((_,i)=>i),weather_code:hours.map(()=>0)},
+       daily:{time:[11,12,13,14].map(n=>'2026-05-'+n),temperature_2m_max:[14,15,17,18],temperature_2m_min:[5,6,7,9],weather_code:[0,0,1,3]}}};
+   });
+ });
+ await page.click('#toggle');await page.click('#settings-toggle');
+ await page.click('#notch-mode');
+ await page.evaluate(()=>window.quota.settings({locale:'en'}));
+ await page.waitForSelector('#notch');await page.waitForTimeout(450);
+ const shot=async name=>{const image=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(dir,name+'.png'),Buffer.from(image,'base64'));};
+ console.log(dir);
+ await shot('compact');
+ assert.equal(await page.locator('#notch').evaluate(n=>n.offsetWidth),298);
+ await page.evaluate(()=>{window.framesMs=[];let prev;function collect(now){if(prev)framesMs.push(now-prev);prev=now;if(framesMs.length<1200)requestAnimationFrame(collect);}requestAnimationFrame(collect);});
+ const move=(x,y)=>page.evaluate(([x,y])=>window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y})),[x,y]);
+ await move(390,12);await page.waitForSelector('.weather-board h2');await page.waitForTimeout(550);await shot('wide');
+ assert.equal(await page.locator('#notch em').count(),8);
+ for(const locale of ['zh-TW','ja','ko','en']){
+   await page.evaluate(lang=>window.quota.settings({locale:lang}),locale);
+   await page.waitForSelector('#notch h2');
+   assert.equal(await page.locator('#notch .weather-board').evaluate(n=>n.scrollWidth<=n.clientWidth),true);
+ }
+ await page.locator('.places button').nth(1).click();
+ await page.getByText('Tokyo · Offline').waitFor();
+ await page.locator('.places button').last().click();await page.fill('#notch input','London');await page.press('#notch input','Enter');await page.click('#notch form div button');
+ await page.getByText('London · 11:00').waitFor();
+ for(let i=0;i<30;i++){
+   await move(2,312);await page.waitForTimeout(360);
+   assert.equal(await page.locator('#notch.wide').count(),0);
+   await move(390,10);await page.waitForTimeout(45);
+   assert.equal(await page.locator('#notch.wide').count(),1);
+ }
+ const times=await page.evaluate(()=>framesMs.slice().sort((a,b)=>a-b));
+ console.log('Virtual display frames',times.length,'p95 ms',times[Math.floor(times.length*.95)]);
+ if(process.env.NOTCH_FULL_CYCLES==='1'){
+   const metrics=await page.evaluate(async()=>{
+     const root=document.getElementById('notch'),intervals=[];
+     let last,maxError=0,done=false;
+     function sample(now){
+       if(last)intervals.push(now-last);
+       last=now;
+       const rect=root.getBoundingClientRect();
+       maxError=Math.max(maxError,Math.abs(rect.top),Math.abs(rect.x+rect.width/2-innerWidth/2));
+       if(!done)requestAnimationFrame(sample);
+     }
+     requestAnimationFrame(sample);
+     for(let i=0;i<30;i++){
+       for(const [x,y,wait,width,height] of [[2,312,800,298,45],[390,10,480,784,310]]){
+         window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y}));
+         await new Promise(r=>setTimeout(r,wait));
+         if(root.offsetWidth!==width||root.offsetHeight!==height)throw Error('Incomplete transition at cycle '+i);
+       }
+     }
+     done=true;
+     return {samples:intervals.length,p95:intervals.sort((a,b)=>a-b)[Math.floor(intervals.length*.95)],maxError};
+   });
+   console.log('Full cycles',metrics);
+   assert.ok(metrics.maxError<=1);
+   assert.ok(metrics.p95<=20);
+ }
+ await page.click('#notch [data-view=quota]');await page.waitForSelector('#cards');
+ await page.click('#collapse');await page.waitForSelector('#notch');await move(392,15);
+ await page.click('#notch [data-view=tasks]');await page.waitForSelector('#task-panel');
+ await page.click('#collapse');await page.waitForSelector('#notch');
+ await app.close();
+ app=await launch();
+ page=await app.firstWindow();
+ page.setDefaultTimeout(5000);
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.waitForSelector('#notch');
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('notchCity')).name),'London');
+ const layout=await app.evaluate(({BrowserWindow,screen})=>{
+   const bounds=BrowserWindow.getAllWindows()[0].getBounds();
+   return {bounds,area:screen.getDisplayMatching(bounds).workArea};
+ });
+ assert.equal(layout.bounds.y,layout.area.y);
+ assert.ok(Math.abs(layout.bounds.x+layout.bounds.width/2-layout.area.x-layout.area.width/2)<=1);
+ await move(392,15);await page.getByText('London · Offline').waitFor();
+ await page.click('#notch [data-view=settings]');await page.waitForSelector('#notch-mode');
+ await page.click('#notch-mode');await page.waitForSelector('#toggle');
+ assert.equal((await page.evaluate(()=>window.quota.getState())).settings.notch,false);
+ assert.deepEqual(errors,[]);console.log('Notch checks passed');
+ }finally{await app.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

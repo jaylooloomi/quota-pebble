@@ -1,0 +1,48 @@
+.notched > :not(#notch) {visibility:hidden!important}
+.top-panel {padding-top:0}
+.top-panel #island {border-radius:0 0 24px 24px}
+#notch {
+ position:fixed;top:0;left:50%;transform:translateX(-50%);width:298px;height:45px;
+ transition:width .36s cubic-bezier(.2,.85,.25,1),height .36s cubic-bezier(.2,.85,.25,1);
+ color:#f6f8fc; font:600 12px Inter,"Segoe UI",sans-serif;
+}
+#notch.wide {width:100%;height:310px}
+#notch .rim {position:absolute;inset:0;overflow:visible;fill:#07080b;stroke:#d6faff;stroke-width:2;filter:drop-shadow(0 0 3px #97ccff);transition:filter .25s,stroke .25s}
+#notch.wide .rim {filter:drop-shadow(0 3px 4px #0005);stroke:#121316}
+#notch button {background:none;color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;border:0;border-radius:20px;font:inherit;padding:6px}
+#notch button:hover {background:#ffffff24}
+#notch .peek {position:absolute;inset:0 26px auto;width:calc(100% - 52px);height:36px;justify-content:space-between;transition:opacity .12s}
+#notch .peek img {height:26px;animation:floatPet 3s ease-in-out infinite}
+@keyframes floatPet {50%{transform:translateY(-2px) rotate(-7deg)}}
+#notch .peek i {position:absolute;left:50%;width:8px;height:8px;background:#17191f;border-radius:50%}
+#notch .peek b {color:#c4d5ff;font:800 13px monospace;letter-spacing:1px}
+#notch.wide .peek {opacity:0;pointer-events:none}
+#notch .forecast {position:absolute;inset:0 25px 20px;opacity:0;pointer-events:none;transition:opacity .1s;overflow:hidden}
+#notch.wide .forecast {opacity:1;pointer-events:auto;transition:opacity .16s .15s}
+#notch nav,#notch .places,#notch form {display:flex;align-items:center;gap:10px}
+#notch nav {height:78px;padding:28px 10px 8px}
+#notch nav strong {font-size:15px;margin-right:12px}
+#notch nav svg {fill:none;stroke:currentColor;stroke-width:1.7;width:18px;height:18px}
+#notch .fold {margin-left:auto;font-size:18px}
+#notch .weather-board {height:164px;background:#151619;border:10px solid #35373b;border-bottom:0;border-radius:17px 17px 0 0;display:grid;grid-template-columns:29% 48% 23%;padding:12px 16px;align-items:center;font:600 12px/1.5 Consolas,monospace;text-transform:uppercase}
+#notch .weather-board strong,#notch small {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#notch .weather-board>div {min-width:0;padding:0 6px}
+#notch h2 {font:600 32px Inter,sans-serif;margin:6px 0}
+#notch .weather-board>div:nth-child(2)>div {display:flex;text-align:center;justify-content:space-between;padding:6px 12px 0 0}
+#notch em {display:block;font:normal 21px/2 "Segoe UI Symbol",sans-serif;color:#ffbf45}
+#notch .weather-board>div:last-child div {display:flex;justify-content:space-between;margin-top:5px}
+#notch .weather-board>div:last-child b {color:#ffe4ac}
+#notch .places {padding:9px 15px;background:#35373b;border-radius:0 0 17px 17px;height:46px;gap:6px}
+#notch .places button,#notch form button {background:#1b1b20;font-size:10px;padding:6px 11px;max-width:100px;overflow:hidden;white-space:nowrap;text-transform:uppercase}
+#notch .places .chosen {background:#509eef}
+#notch .places small {margin-left:auto;font-size:9px;color:#ced0d6}
+#notch form {position:absolute;bottom:0;left:0;right:0;background:#26272c;padding:8px 14px;border-radius:15px}
+#notch input {border:none;border-radius:20px;background:#111216;color:white;padding:7px 14px}
+#notch form div {position:absolute;bottom:100%;left:0;background:#26272c;border-radius:14px;padding:6px}
+#notch form div:empty {display:none}
+#notch form div button {max-width:none;margin:3px}
+@media(prefers-reduced-motion:reduce){#notch .peek img{animation:none}}
+@media(max-width:700px){#notch .weather-board{font-size:10px;padding:10px 0}#notch em{font-size:14px}#notch .places small{display:none}}
+
+#notch h2 span{color:#ffbf45}
+#notch .weather-board>div:last-child b{line-height:16px}

@@ -51,7 +51,9 @@
     "test:task-filter": "npm run build && node scripts/task-filter-fast-test.cjs",
     "test:task-lazy": "npm run build && node scripts/task-lazy-audit-test.cjs",
     "test:claude-web": "npm run build && electron scripts/claude-web-session-test.cjs",
-    "test:messages": "npm run build && node scripts/messages-tab-test.cjs"
+    "test:messages": "npm run build && node scripts/messages-tab-test.cjs",
+    "test:notch": "npm run build && node scripts/notch-test.cjs",
+    "test:notch-native": "npm run build && node scripts/notch-native-test.cjs"
   },
   "build": {
     "appId": "app.quota-island.desktop",

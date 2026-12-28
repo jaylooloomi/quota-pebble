@@ -14,3 +14,9 @@ export function snapWindow(bounds:Rect,area:Rect,threshold=24):{bounds:Rect;dock
   const dock:Dock={horizontal:Math.min(left,right)<=threshold?(left<=right?'left':'right'):null,vertical:Math.min(top,bottom)<=threshold?(top<=bottom?'top':'bottom'):null};
   return {bounds:fitWindow(bounds,area,bounds.width,bounds.height,dock),dock};
 }
+
+export function notchBounds(area:Rect,expanded:boolean,panelHeight:number):Rect {
+  const width=Math.min(area.width,expanded?464:784);
+  return {x:area.x+Math.round((area.width-width)/2),y:area.y,width,
+    height:Math.min(area.height,expanded?panelHeight:318)};
+}

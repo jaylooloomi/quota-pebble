@@ -74,6 +74,8 @@ jobs:
       - if: runner.os == 'Windows'
         run: node scripts/desktop-test.cjs
       - if: runner.os == 'Windows'
+        run: node scripts/notch-test.cjs
+      - if: runner.os == 'Windows'
         run: node scripts/usage-trends-test.cjs
         env:
           QUOTA_TRENDS_SMALL_SCREEN: '1'
