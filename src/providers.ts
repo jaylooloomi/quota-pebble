@@ -5,17 +5,19 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { CodexRpc } from './rpc';
+import { CodexUsage } from './codex-usage';
 import { findCli } from './cli';
 import { Gemini } from './gemini';
 import { jsonRequest } from './http';
 import { ClaudeLogin, LoginProgress } from './claude-login';
 import { Antigravity } from './antigravity';
-import { ProviderError, ProviderId, parseClaude, parseCodex, parseGemini, Reading } from './model';
+import { ProviderError, ProviderId, parseClaude, Reading } from './model';
 import {sendClaudeHello} from './hello-command';
 import type {ClaudeWebSession} from './claude-web-session';
 const exec = promisify(execFile);
 export class Providers {
   rpc = new CodexRpc(() => findCli('codex'));
+  private codexUsage = new CodexUsage(this.rpc, () => process.env.CODEX_HOME || path.join(homedir(), '.codex'));
   private claudeLogin = new ClaudeLogin();
   private authJobs = new Map<ProviderId, Promise<void>>();
   private antigravity = new Antigravity();
@@ -37,12 +39,7 @@ export class Providers {
   }
   async hello(cwd:string){const dir=this.claudeConfigDir||process.env.CLAUDE_CONFIG_DIR||path.join(homedir(),'.claude');return sendClaudeHello(this.claudeCommand(),dir,cwd);}
   async read(id: ProviderId): Promise<Reading> {
-    if (id === 'codex') {
-      const account = await this.rpc.call('account/read', { refreshToken: false });
-      if (account?.account?.type !== 'chatgpt') throw new ProviderError('auth', '請使用 ChatGPT 帳號登入 Codex；API Key 無訂閱配額');
-      const data = await this.rpc.call('account/rateLimits/read');
-      return {...parseCodex(data, account.account.planType ?? null),identityKey:createHash('sha256').update(String(account.account.id??account.account.email??'codex-local')).digest('hex')};
-    }
+    if (id === 'codex') return this.codexUsage.read();
     if (id === 'gemini') {
       return this.googleSource() === 'antigravity' ? this.antigravity.read() : this.gemini.read();
     }
@@ -82,6 +79,7 @@ export class Providers {
     }
     if (id === 'codex') {
       let loginId: string | undefined;
+      this.rpc.keepAlive = true;
       await new Promise<void>((resolve, reject) => {
         let settled = false;
         const previous = this.rpc.onNotification;
@@ -89,7 +87,7 @@ export class Providers {
           if (loginId) void this.rpc.call('account/login/cancel', { loginId }).catch(() => {});
           finish(new ProviderError('auth', '登入逾時，請重試'));
         }, 300_000);
-        const finish = (error?: Error) => { if (settled) return; settled = true; clearTimeout(timer); this.rpc.onNotification = previous; error ? reject(error) : resolve(); };
+        const finish = (error?: Error) => { if (settled) return; settled = true; clearTimeout(timer); this.rpc.keepAlive = false; this.rpc.onNotification = previous; error ? reject(error) : resolve(); };
         this.rpc.onNotification = (method, params) => {
           previous(method, params);
           if (method === 'account/login/completed' && (!loginId || params.loginId === loginId)) finish(params.success ? undefined : new ProviderError('auth', '登入未完成，請重試'));
