@@ -58,5 +58,16 @@
   let sad;
   function loadSad(){return sad??=Promise.all(['claude','codex','gemini','octopus'].map((role,i)=>sheet('space-sad-motion.png',4,i,6).then(frames=>[role,frames]))).then(Object.fromEntries);}
   function sadPose(elapsed,reduced=false,pixel=false){const progress=reduced?.4:Math.max(0,Math.min(1,elapsed/4000)),phase=progress*5,frame=Math.floor(phase);return {frame,next:Math.min(5,frame+1),mix:pixel||reduced?0:phase-frame,emotion:progress<.32?'lower':progress<.68?'sigh':'recover'};}
-  const api={sample,load,cleanEdges,loadCare,loadRest,loadSad,loadRecharge,sadPose};if(typeof module==='object'&&module.exports)module.exports=api;else root.QuotaPetAnimation=api;
+  async function loadStill(){const [greetings,sad,rest,care,recharge]=await Promise.all([load('smooth'),loadSad(),loadRest(),loadCare(),loadRecharge()]);return {greetings,sad,rest,care,recharge};}
+  // The frames for an action done on the spot. Any other mode is simply standing.
+  function still(sets,mode,role,age,reduced=false){
+    const step=(length,count,loop)=>{const phase=reduced?0:age%length/length*(loop?count:count-1),i=Math.floor(phase);return {frame:i,next:loop?(i+1)%count:Math.min(count-1,i+1),mix:phase-i};};
+    if(mode==='hello')return {frames:sets.greetings[role],sample:sample(role==='octopus'?'hello':'smooth',role,age,reduced)};
+    if(mode==='sad')return {frames:sets.sad[role],sample:sadPose(age,reduced)};
+    if(mode==='recharge')return {frames:sets.recharge[role],sample:step(3600,6,false)};
+    if(mode==='drink'||mode==='eat'){const s=step(2400,6,true),from=mode==='eat'?6:0;return {frames:sets.care[role],sample:{frame:from+s.frame,next:from+s.next,mix:s.mix}};}
+    if(mode==='sleep'){const s=role==='octopus'?step(3000,6,true):null;return {frames:sets.rest[role],sample:s?{frame:6+s.frame,next:6+s.next,mix:s.mix}:{frame:2,next:2,mix:0}};}
+    return {frames:sets.greetings[role],sample:{frame:0,next:0,mix:0}};
+  }
+  const api={sample,still,loadStill,load,cleanEdges,loadCare,loadRest,loadSad,loadRecharge,sadPose};if(typeof module==='object'&&module.exports)module.exports=api;else root.QuotaPetAnimation=api;
 })(globalThis);

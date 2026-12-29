@@ -6,7 +6,7 @@
  root.id='notch';root.setAttribute('data-localized-text','');root.hidden=true;
  root.innerHTML=`
  <svg class="rim" width="100%" height="100%"><path/></svg>
- <button class="peek"><img src="icons/quota-pebble.png" alt=""><time><span></span><span></span></time><span class="quotas"></span></button>
+ <button class="peek"><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="quotas"></span></button>
  <section class="forecast">
  <nav><strong></strong>
  <button data-view="quota"><svg><use href="#i-chart"/></svg></button>
@@ -124,6 +124,29 @@
  }
  // Checking every second keeps the minute right after sleep or a clock change.
  setInterval(tick,1000);
+ // The space cat stands here and plays its actions, but only while someone can see it.
+ const cat=q('.cat'),catCanvas=q('.cat canvas'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ const catLife=QuotaPetBehavior.create(Math.random,{standing:true});
+ let catSets,catFrame=0,catTime=0;
+ function drawCat(time){
+   catFrame=0;
+   if(!catSets||!active||open||!shown||document.hidden)return;
+   const still=reduced.matches,action=catLife.step(still?0:(time-catTime)/1000);catTime=time;
+   const {frames,sample}=QuotaPetAnimation.still(catSets,still?'walk':action.mode,'claude',action.elapsed*1000,still);
+   const g=catCanvas.getContext('2d'),breath=still?1:1+Math.sin(time/500)*.012;
+   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,144,144);
+   g.setTransform(1,0,0,breath,0,134*(1-breath)); // Breathe from the feet up.
+   g.globalCompositeOperation='source-over';g.globalAlpha=1-sample.mix;g.drawImage(frames[sample.frame],0,0);
+   if(sample.mix){g.globalCompositeOperation='lighter';g.globalAlpha=sample.mix;g.drawImage(frames[sample.next],0,0);}
+   cat.dataset.action=still?'walk':action.mode;
+   if(!still)catFrame=requestAnimationFrame(drawCat);
+ }
+ function wakeCat(){
+   if(!active||open||!shown||document.hidden)return;
+   if(!catSets){QuotaPetAnimation.loadStill().then(sets=>{const first=!catSets;catSets=sets;if(first)wakeCat();}).catch(()=>{});return;}
+   if(!catFrame){catTime=performance.now();catFrame=requestAnimationFrame(drawCat);}
+ }
+ document.addEventListener('visibilitychange',wakeCat);reduced.addEventListener('change',wakeCat);
  let shownQuotas='';
  function quotas(state){
    const names={claude:'Claude',codex:'Codex',gemini:state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'};
@@ -152,7 +175,7 @@
  function change(value){
    clearTimeout(timer);
    if(open===value)return;
-   open=value;q('.peek').inert=open||!shown;root.classList.toggle('wide',open);q('.forecast').inert=!open;
+   open=value;q('.peek').inert=open||!shown;root.classList.toggle('wide',open);q('.forecast').inert=!open;wakeCat();
    if(!open){form.hidden=true;q('input').blur();}
    else if(Date.now()-last>600000)load();
  }
@@ -168,7 +191,8 @@
    if(value!==hit){hit=value;api.notchHit(hit);}
  }
  function present(value){
-   shown=value;root.classList.toggle('away',!shown);q('.peek').inert=open||!shown;take();
+   if(value&&!shown)catLife.next(); // Each look shows a different action.
+   shown=value;wakeCat();root.classList.toggle('away',!shown);q('.peek').inert=open||!shown;take();
  }
  function rest(){change(false);present(false);}
  function track(x,y){

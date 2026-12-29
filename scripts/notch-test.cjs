@@ -42,7 +42,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    const gaps=await page.evaluate(()=>{
      const box=s=>document.querySelector('#notch .peek '+s).getBoundingClientRect(),clock=box('time');
      document.querySelectorAll('#notch .quota b').forEach(b=>b.textContent='100%');
-     return [clock.left-box('img').right,box('.quotas').left-clock.right,document.querySelector('#notch .peek').getBoundingClientRect().right-box('.quotas').right+6];
+     return [clock.left-box('.cat canvas').right,box('.quotas').left-clock.right,document.querySelector('#notch .peek').getBoundingClientRect().right-box('.quotas').right+6];
    }).catch(()=>null);
    assert.ok(gaps?.every(gap=>gap>=6),locale+' '+gaps);
  }
@@ -75,6 +75,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal(await away(),1);assert.ok(!(await hits()).includes(true));
  // Resting there shows the compact notch, but does not expand it.
  await move(390,4);await page.waitForSelector('#notch:not(.away)');await page.waitForTimeout(600);
+ // The cat is drawn, moves, and keeps to its place.
+ await page.waitForSelector('#notch .cat[data-action]');
+ const cat=()=>page.locator('#notch .cat canvas').evaluate(c=>({pixels:c.getContext('2d').getImageData(0,0,144,144).data.reduce((sum,v,i)=>(sum*31+v)%1e9,0),filled:c.getContext('2d').getImageData(0,0,144,144).data.some((v,i)=>i%4===3&&v>200),left:c.getBoundingClientRect().left}));
+ const cat1=await cat();await page.waitForTimeout(400);const cat2=await cat();
+ assert.ok(cat1.filled);assert.notEqual(cat1.pixels,cat2.pixels);assert.equal(cat1.left,cat2.left);
  assert.equal(await wide(),0);assert.equal((await edge()).opacity,0);assert.equal((await hits()).at(-1),true);await shot('peek');
  await page.locator('#notch .peek').hover();
  assert.equal(await page.locator('#notch .peek').evaluate(n=>n.matches(':hover')&&getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
