@@ -11,6 +11,7 @@ import { Gemini } from './gemini';
 import { jsonRequest } from './http';
 import { ClaudeLogin, LoginProgress } from './claude-login';
 import { Antigravity } from './antigravity';
+import { AgyUsage, agySignedIn } from './agy-usage';
 import { ProviderError, ProviderId, parseClaude, Reading } from './model';
 import {sendClaudeHello} from './hello-command';
 import type {ClaudeWebSession} from './claude-web-session';
@@ -20,7 +21,7 @@ export class Providers {
   private codexUsage = new CodexUsage(this.rpc, () => process.env.CODEX_HOME || path.join(homedir(), '.codex'));
   private claudeLogin = new ClaudeLogin();
   private authJobs = new Map<ProviderId, Promise<void>>();
-  private antigravity = new Antigravity();
+  private antigravity = new Antigravity(undefined, undefined, new AgyUsage(undefined, undefined, agySignedIn));
   beginAntigravitySwitch(){this.antigravity.beginSwitch();}
   cancelAntigravitySwitch(){this.antigravity.cancelSwitch();}
   get waitingForAntigravityAccount(){return this.antigravity.waitingForAccount;}

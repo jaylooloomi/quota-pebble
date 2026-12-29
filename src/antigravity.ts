@@ -115,8 +115,17 @@ export class Antigravity {
     if(identity)this.identity=identity;
     this.switching=false;
   }
-  constructor(private discover=discoverAntigravity,private status=localAntigravityStatus){}
+  constructor(private discover=discoverAntigravity,private status=localAntigravityStatus,private usage?:{read(parse:(data:any)=>Reading):Promise<Reading|null>}){}
+  // The official command answers without the app running. The app's local service is the backup.
+  // While switching accounts only the local service can tell which account is signed in.
   async read():Promise<Reading>{
+    if(!this.usage||this.switching)return this.readLocal();
+    let error:unknown;
+    try{const reading=await this.usage.read(parseAntigravitySummary);if(reading)return reading;}
+    catch(e){if(e instanceof ProviderError&&e.code==='rate_limit')throw e;error=e;}
+    try{return await this.readLocal();}catch(e){throw error??e;}
+  }
+  private async readLocal():Promise<Reading>{
     const candidates=await this.discover();
     if(!candidates.length)throw new ProviderError('auth','請開啟 Antigravity 並完成 Google 登入；此處會讀取 Antigravity 的 Gemini 配額');
     let error:ProviderError|undefined;
