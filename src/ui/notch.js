@@ -6,7 +6,7 @@
  root.id='notch';root.setAttribute('data-localized-text','');root.hidden=true;
  root.innerHTML=`
  <svg class="rim" width="100%" height="100%"><path/></svg>
- <button class="peek"><img src="icons/quota-pebble.png" alt=""><i></i><b></b></button>
+ <button class="peek"><img src="icons/quota-pebble.png" alt=""><time><span></span><span></span></time><b></b></button>
  <section class="forecast">
  <nav><strong></strong>
  <button data-view="quota"><svg><use href="#i-chart"/></svg></button>
@@ -103,7 +103,7 @@
    node(now,'small',t[11]+' '+deg(c.apparent_temperature)+' · '+t[9]+' '+c.relative_humidity_2m+'%');
    node(now,'small',t[10]+' '+Math.round(c.wind_speed_10m)+' km/h');
    const hours=node(board,'div','');node(hours,'strong',t[7]);
-   const strip=node(hours,'div',''),start=h.time.findIndex(v=>v>c.time);
+   const strip=node(hours,'div','');strip.className='hours';const start=h.time.findIndex(v=>v>c.time);
    for(let i=start;i>=0&&i<Math.min(start+8,h.time.length);i++){
      const hour=+h.time[i].slice(11,13),col=node(strip,'div',hour);
      node(col,'em',symbol(h.weather_code[i],h.is_day?.[i]??(hour>=6&&hour<18)));node(col,'b',deg(h.temperature_2m[i]));
@@ -115,6 +115,15 @@
      node(line,'b',symbol(d.weather_code[i])+' '+deg(d.temperature_2m_max[i])+' '+deg(d.temperature_2m_min[i]));
    });
  }
+ const clock=q('.peek time');
+ function tick(){
+   if(!active)return;
+   const now=new Date(),two=n=>String(n).padStart(2,'0');
+   const parts=[now.toLocaleDateString(locale,{month:'short',day:'numeric',weekday:'short'}).replace('日週','日 週'),two(now.getHours())+':'+two(now.getMinutes())];
+   parts.forEach((text,i)=>{if(clock.children[i].textContent!==text)clock.children[i].textContent=text;});
+ }
+ // Checking every second keeps the minute right after sleep or a clock change.
+ setInterval(tick,1000);
  function draw(){
    const w=root.clientWidth,h=root.clientHeight-7,r=Math.min(26,h/3);
    rim.setAttribute('d',`M0 1 Q12 1 12 13 V${h-r} q0 ${r} ${r} ${r} H${w-12-r} q${r} 0 ${r} -${r} V13 Q${w-12} 1 ${w} 1 V-5 H0Z`);
@@ -168,6 +177,7 @@
      if(active){draw();pointer(false);}
    }
    if(active){
+     tick();
      const meter=document.querySelector('.compact-provider:not([hidden]) .mini-value:not(.unknown)');
      q('.peek b').textContent=meter?.textContent??'•••';
      q('.peek').title=meter?.closest('button')?.dataset.provider??t[1];
