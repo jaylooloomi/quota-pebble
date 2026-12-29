@@ -142,8 +142,8 @@ const {parseAntigravitySummary}=require('../dist/antigravity');
       modern.providers.codex.reading.plan='prolite';
       modern.providers.claude.reading=parseClaude({limits:[
         {kind:'session',group:'session',percent:12,is_active:false,resets_at:'2026-11-01T00:00:00Z'},
-        {kind:'weekly_all',group:'weekly',percent:15,is_active:false,resets_at:'2026-11-04T13:59:59Z'},
-        {kind:'weekly_scoped',group:'weekly',percent:20,is_active:true,scope:{model:{display_name:'Fable'}},resets_at:'2026-11-04T13:59:59Z'}]},'team');
+        {kind:'weekly_all',group:'weekly',percent:15,is_active:false,resets_at:'2096-11-04T13:59:59Z'},
+        {kind:'weekly_scoped',group:'weekly',percent:20,is_active:true,scope:{model:{display_name:'Fable'}},resets_at:'2096-11-04T13:59:59Z'}]},'team');
       modern.settings.remaining=true;
       await app.evaluate(({BrowserWindow},value)=>BrowserWindow.getAllWindows()[0].webContents.send('state',value),modern);
       for(const view of ['quota','accounts']){

@@ -218,7 +218,7 @@ function demoReading(id: ProviderId): Reading {
   return { ...base, windows: id === 'gemini'
     ? [{ id: 'pro', label: 'Gemini Pro', usedPercent: 38, resetsAt: later(11) }, { id: 'flash', label: 'Gemini Flash', usedPercent: 12, resetsAt: later(11) }]
     : id === 'claude' ? [{ id: 'session', label: '5 小時', usedPercent:64, resetsAt: later(2.4) }, { id: 'weekly', label: '每週', usedPercent:43, resetsAt: later(72) }]
-    : [{ id:'weekly', label:'7 天', usedPercent:88, resetsAt:'2026-11-04T11:22:00.000Z' }] };
+    : [{ id:'weekly', label:'7 天', usedPercent:88, resetsAt: later(96) }] };
 }
 function installHandlers() {
   // Only our trusted local renderer may call IPC. No arbitrary URLs, commands or paths.
