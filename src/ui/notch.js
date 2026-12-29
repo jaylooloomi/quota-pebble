@@ -6,7 +6,7 @@
  root.id='notch';root.setAttribute('data-localized-text','');root.hidden=true;
  root.innerHTML=`
  <svg class="rim" width="100%" height="100%"><path/></svg>
- <button class="peek"><img src="icons/quota-pebble.png" alt=""><time><span></span><span></span></time><b></b></button>
+ <button class="peek"><img src="icons/quota-pebble.png" alt=""><time><span></span><span></span></time><span class="quotas"></span></button>
  <section class="forecast">
  <nav><strong></strong>
  <button data-view="quota"><svg><use href="#i-chart"/></svg></button>
@@ -124,6 +124,26 @@
  }
  // Checking every second keeps the minute right after sleep or a clock change.
  setInterval(tick,1000);
+ let shownQuotas='';
+ function quotas(state){
+   const names={claude:'Claude',codex:'Codex',gemini:state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'};
+   const items=[...document.querySelectorAll('.compact-provider:not([hidden])')].map(button=>{
+     const value=button.querySelector('.mini-value'),known=!value.classList.contains('unknown'),last=button.querySelector('.mini-window').textContent;
+     // After a failed update, keep the last reading but dim it.
+     const text=known?value.textContent:button.classList.contains('stale')&&last.endsWith('%')?last:'–';
+     return {id:button.dataset.provider,text,known,status:QuotaI18n.translate(value.textContent,locale)};
+   });
+   const key=JSON.stringify([items,names.gemini,locale]);
+   if(key===shownQuotas)return;
+   shownQuotas=key;
+   q('.quotas').replaceChildren(...items.map(item=>{
+     const box=document.createElement('span'),logo=document.createElement('img');
+     box.className='quota'+(item.known?'':' dim');box.dataset.provider=item.id;
+     logo.src='icons/'+item.id+'.svg';logo.alt=names[item.id];box.append(logo);node(box,'b',item.text);
+     return box;
+   }));
+   q('.peek').title=items.map(item=>names[item.id]+' · '+item.status).join('\n')||t[1];
+ }
  function draw(){
    const w=root.clientWidth,h=root.clientHeight-7,r=Math.min(26,h/3);
    rim.setAttribute('d',`M0 1 Q12 1 12 13 V${h-r} q0 ${r} ${r} ${r} H${w-12-r} q${r} 0 ${r} -${r} V13 Q${w-12} 1 ${w} 1 V-5 H0Z`);
@@ -188,9 +208,7 @@
    }
    if(active){
      tick();
-     const meter=document.querySelector('.compact-provider:not([hidden]) .mini-value:not(.unknown)');
-     q('.peek b').textContent=meter?.textContent??'•••';
-     q('.peek').title=meter?.closest('button')?.dataset.provider??t[1];
+     quotas(state);
    }
  }};
 })();

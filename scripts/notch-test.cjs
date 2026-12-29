@@ -32,7 +32,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const shot=async name=>{const image=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(dir,name+'.png'),Buffer.from(image,'base64'));};
  console.log(dir);
  await shot('compact');
- assert.equal(await page.locator('#notch').evaluate(n=>n.offsetWidth),298);
+ assert.equal(await page.locator('#notch').evaluate(n=>n.offsetWidth),426);
  for(const locale of ['zh-TW','ja','ko','en']){
    await page.evaluate(lang=>window.quota.settings({locale:lang}),locale);
    await page.waitForFunction(lang=>{
@@ -41,11 +41,22 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    },locale);
    const gaps=await page.evaluate(()=>{
      const box=s=>document.querySelector('#notch .peek '+s).getBoundingClientRect(),clock=box('time');
-     document.querySelector('#notch .peek>b').textContent='100%';
-     return [clock.left-box('img').right,document.querySelector('#notch .peek>b').getBoundingClientRect().left-clock.right];
+     document.querySelectorAll('#notch .quota b').forEach(b=>b.textContent='100%');
+     return [clock.left-box('img').right,box('.quotas').left-clock.right,document.querySelector('#notch .peek').getBoundingClientRect().right-box('.quotas').right+6];
    }).catch(()=>null);
    assert.ok(gaps?.every(gap=>gap>=6),locale+' '+gaps);
  }
+ // Every visible service has its own logo and reading, in the user's order.
+ const quotas=()=>page.locator('#notch .quota').evaluateAll(all=>all.map(n=>[n.dataset.provider,n.querySelector('img').getAttribute('src'),n.querySelector('b').textContent,n.classList.contains('dim')]));
+ const show=patch=>page.evaluate(async p=>{await window.quota.settings(p);await new Promise(r=>setTimeout(r,150));},patch);
+ await show({locale:'zh-TW',order:['claude','codex','gemini']}); // A new language also redraws the forced 100% above.
+ const shownQuotas=await quotas();console.log(JSON.stringify(shownQuotas));
+ assert.deepEqual(shownQuotas.map(q=>q[0]),['claude','codex','gemini']);
+ assert.deepEqual(shownQuotas.map(q=>q[1]),['icons/claude.svg','icons/codex.svg','icons/gemini.svg']);
+ assert.equal(shownQuotas[0][2],await page.locator('#mini-claude').textContent());assert.equal(shownQuotas[0][3],false);
+ await show({visible:{codex:false},order:['gemini','claude','codex']});assert.deepEqual((await quotas()).map(q=>q[0]),['gemini','claude']);
+ await show({visible:{codex:true},order:['claude','codex','gemini'],enabled:{claude:false}});assert.deepEqual((await quotas())[0].slice(2),['–',true]);
+ await show({enabled:{claude:true},locale:'en'});
  await page.evaluate(()=>{window.framesMs=[];let prev;function collect(now){if(prev)framesMs.push(now-prev);prev=now;if(framesMs.length<1200)requestAnimationFrame(collect);}requestAnimationFrame(collect);});
  const move=(x,y)=>page.evaluate(([x,y])=>window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y})),[x,y]);
  const away=()=>page.locator('#notch.away').count(),wide=()=>page.locator('#notch.wide').count();
@@ -86,10 +97,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.locator('.places button').last().click();await page.fill('#notch input','London');await page.press('#notch input','Enter');await page.click('#notch form div button');
  await page.getByText('London · 11:00').waitFor();
  for(let i=0;i<30;i++){
-   await move(2,312);await page.waitForTimeout(360);
-   assert.equal(await wide(),0);assert.equal(await away(),1);
-   await move(390,10);await page.waitForTimeout(150);
-   assert.equal(await away(),0);assert.equal(await wide(),0);
+   await move(2,312);await page.waitForSelector('#notch.away',{state:'attached',timeout:1000});
+   assert.equal(await wide(),0);
+   await move(390,10);await page.waitForSelector('#notch:not(.away)',{timeout:1000});
+   assert.equal(await wide(),0);
    await page.evaluate(()=>document.querySelector('#notch .peek').click());assert.equal(await wide(),1);
  }
  const times=await page.evaluate(()=>framesMs.slice().sort((a,b)=>a-b));
@@ -107,7 +118,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
      }
      requestAnimationFrame(sample);
      for(let i=0;i<30;i++){
-       for(const [x,y,wait,width,height] of [[2,312,800,298,45],[390,10,480,784,310]]){
+       for(const [x,y,wait,width,height] of [[2,312,800,426,45],[390,10,480,784,310]]){
          window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y}));
          if(width===784){await new Promise(r=>setTimeout(r,140));root.querySelector('.peek').click();}
          await new Promise(r=>setTimeout(r,wait));
