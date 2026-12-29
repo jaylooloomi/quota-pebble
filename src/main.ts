@@ -16,7 +16,8 @@ import {AutoReconnect} from './auto-reconnect';
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray, globalShortcut, powerMonitor, Notification, safeStorage, clipboard } from 'electron';
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
-import {syncLoginStartup} from './login-startup';
+import {startupExecutable,syncLoginStartup} from './login-startup';
+import {toggleWindow} from './toggle-window';
 import { Poller } from './poller';
 import { Providers } from './providers';
 import { Gemini, GeminiVault } from './gemini';
@@ -242,7 +243,7 @@ function installHandlers() {
         expanded=false;syncHit();
         reposition();
       }
-      if(typeof patch.autoStart==='boolean')patch={...patch,autoStart:syncLoginStartup(app,patch.autoStart,{platform:process.platform,packaged:app.isPackaged,demo,testing,executable:process.execPath})};
+      if(typeof patch.autoStart==='boolean')patch={...patch,autoStart:syncLoginStartup(app,patch.autoStart,{platform:process.platform,packaged:app.isPackaged,demo,testing,executable:startupExecutable(process.env,process.execPath)})};
       if(typeof patch.morningHelloEnabled==='boolean')settings.morningHelloEnabled=patch.morningHelloEnabled;
       if(typeof patch.morningHelloTime==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(patch.morningHelloTime))settings.morningHelloTime=patch.morningHelloTime;
       if(['claude','codex','gemini','octopus','random'].includes(patch.petCharacter))settings.petCharacter=patch.petCharacter;
@@ -329,7 +330,7 @@ else {
   app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
   app.whenReady().then(async () => {
     readSettings();
-    if(!demo&&!testing){if(process.argv.includes('--enable-autostart'))settings.autoStart=true;try{settings.autoStart=syncLoginStartup(app,settings.autoStart,{platform:process.platform,packaged:app.isPackaged,demo,testing,executable:process.execPath});saveSettings();}catch{settings.autoStart=false;}}
+    if(!demo&&!testing){if(process.argv.includes('--enable-autostart'))settings.autoStart=true;try{settings.autoStart=syncLoginStartup(app,settings.autoStart,{platform:process.platform,packaged:app.isPackaged,demo,testing,executable:startupExecutable(process.env,process.execPath)});saveSettings();}catch{settings.autoStart=false;}}
     usageHistory=new UsageHistory(path.join(app.getPath('userData'),demo?'demo-usage-history':'usage-history'));
     petGrowth=new PetGrowth(path.join(app.getPath('userData'),demo?'demo-pet-growth.json':'pet-growth.json'));
     taskPeak=new TaskPeak(path.join(app.getPath('userData'),demo?'demo-task-peak.json':'task-peak.json'));
@@ -398,7 +399,7 @@ else {
     screen.on('display-metrics-changed', reposition);
     screen.on('display-removed', reposition);
     installHandlers(); makeTray();
-    globalShortcut.register('CommandOrControl+Alt+Q', () => { win.isVisible() ? win.hide() : win.show(); });
+    globalShortcut.register('CommandOrControl+Alt+Q', () => toggleWindow(win));
     powerMonitor.on('suspend', () => { paused = true; publish(); });
     powerMonitor.on('resume', () => { paused = false; publish(); void poller.tick(); });
     await win.loadFile(path.join(__dirname, 'ui/index.html'));

@@ -1,4 +1,6 @@
 import type {App} from 'electron';
+// The Windows portable launcher runs a temporary extraction that is deleted on exit; it exposes the real EXE here.
+export const startupExecutable=(env:NodeJS.ProcessEnv,running:string)=>env.PORTABLE_EXECUTABLE_FILE||running;
 export function syncLoginStartup(native:Pick<App,'setLoginItemSettings'|'getLoginItemSettings'>,enabled:boolean,context:{platform:string;packaged:boolean;demo:boolean;testing:boolean;executable:string}){
   if(context.demo||context.testing)return enabled;
   if(!context.packaged||!['win32','darwin'].includes(context.platform))return false;
