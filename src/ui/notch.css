@@ -48,7 +48,7 @@
 #notch nav,#notch .places,#notch form {display:flex;align-items:center;gap:10px}
 #notch nav {height:78px;padding:28px 10px 8px}
 #notch .pages {display:flex;gap:2px;padding:3px;border-radius:20px;background:#1d1f25}
-#notch .pages button {padding:5px 15px;font-size:13px;color:#a9b3c6}
+#notch .pages button {width:84px;height:30px;padding:0;text-align:center;white-space:nowrap;font-size:13px;line-height:30px;color:#a9b3c6}
 #notch .pages [aria-selected=true] {background:#3a3f4b;color:#fff}
 #notch button:focus-visible {outline:2px solid #97ccff;outline-offset:1px}
 #notch .mode {margin:0 auto 0 4px;color:#a9b3c6;font-weight:500}

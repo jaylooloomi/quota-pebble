@@ -126,10 +126,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.match(shown[0].advice,/^Suggested today: [\d.]+%$/);assert.match(shown[2].advice,/^Suggested per hour: [\d.]+%$/);
  await show({remaining:false});assert.deepEqual(numbers(await cards()),numbers(await panel()));
  assert.notDeepEqual(numbers(await cards()),numbers(shown));await show({remaining:true});
+ const switchSizes=new Set();
  for(const locale of ['ja','ko','en','zh-TW']){
    await show({locale});
+   const pageButtons=await page.locator('#notch .pages button').evaluateAll(all=>all.map(b=>{const r=b.getBoundingClientRect();return {box:[r.x,r.y,r.width,r.height].map(Math.round),cut:b.scrollWidth>b.clientWidth};}));
+   assert.ok(pageButtons.every(b=>!b.cut),locale);switchSizes.add(JSON.stringify(pageButtons));
    assert.deepEqual(await board.evaluate(n=>[n,...n.querySelectorAll('*')].filter(x=>getComputedStyle(x).display!=='inline'&&(x.scrollWidth>x.clientWidth+1||x.scrollHeight>x.clientHeight+3)).map(x=>[x.tagName,x.textContent,x.scrollWidth-x.clientWidth,x.scrollHeight-x.clientHeight])),[],locale);
  }
+ assert.equal(switchSizes.size,1,'the page switch keeps its size and place in every language: '+[...switchSizes]);
  assert.deepEqual(await page.locator('#notch nav .task').allTextContents(),['等待 1*','執行中 3*']);
  await shot('quota');
  await show({enabled:{claude:false},visible:{codex:false}});
