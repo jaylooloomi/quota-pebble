@@ -6,7 +6,7 @@
  root.id='notch';root.setAttribute('data-localized-text','');root.hidden=true;
  root.innerHTML=`
  <svg class="rim" width="100%" height="100%"><path/></svg>
- <button class="peek"><img src="icons/quota-pebble.png" alt=""><i></i><b></b></button>
+ <button class="peek"><img src="icons/quota-pebble.png" alt=""><time><span></span><span></span></time><b></b></button>
  <section class="forecast">
  <nav><strong></strong>
  <button data-view="quota"><svg><use href="#i-chart"/></svg></button>
@@ -115,6 +115,15 @@
      node(line,'b',symbol(d.weather_code[i])+' '+deg(d.temperature_2m_max[i])+' '+deg(d.temperature_2m_min[i]));
    });
  }
+ const clock=q('.peek time');
+ function tick(){
+   if(!active)return;
+   const now=new Date(),two=n=>String(n).padStart(2,'0');
+   const parts=[now.toLocaleDateString(locale,{month:'short',day:'numeric',weekday:'short'}).replace('日週','日 週'),two(now.getHours())+':'+two(now.getMinutes())];
+   parts.forEach((text,i)=>{if(clock.children[i].textContent!==text)clock.children[i].textContent=text;});
+ }
+ // Checking every second keeps the minute right after sleep or a clock change.
+ setInterval(tick,1000);
  function draw(){
    const w=root.clientWidth,h=root.clientHeight-7,r=Math.min(26,h/3);
    rim.setAttribute('d',`M0 1 Q12 1 12 13 V${h-r} q0 ${r} ${r} ${r} H${w-12-r} q${r} 0 ${r} -${r} V13 Q${w-12} 1 ${w} 1 V-5 H0Z`);
@@ -168,6 +177,7 @@
      if(active){draw();pointer(false);}
    }
    if(active){
+     tick();
      const meter=document.querySelector('.compact-provider:not([hidden]) .mini-value:not(.unknown)');
      q('.peek b').textContent=meter?.textContent??'•••';
      q('.peek').title=meter?.closest('button')?.dataset.provider??t[1];

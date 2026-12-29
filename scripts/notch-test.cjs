@@ -4,13 +4,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-notch-'));
  const launch=()=>electron.launch({args:['.','--demo','--test-mode','--test-notch'],env:{...process.env,QUOTA_TEST_DATA:dir}});
  let app=await launch();
+ const ready=async()=>{
+   // Clicks before the first render are lost, and a real pointer over the window would collapse the panel.
+   await page.waitForSelector('#app-version:not(:empty)',{state:'attached'});
+   await app.evaluate(({BrowserWindow})=>{const win=BrowserWindow.getAllWindows()[0];win.setIgnoreMouseEvents(true);win.setIgnoreMouseEvents=()=>{};});
+ };
+ let page;
  try{
- let page=await app.firstWindow(),errors=[];
+ page=await app.firstWindow();const errors=[];
  page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
- await page.waitForSelector('#mini-claude');
- // A real pointer over the test window would collapse the panel between synthetic moves.
- await app.evaluate(({ipcMain,BrowserWindow})=>{
-   const win=BrowserWindow.getAllWindows()[0];win.setIgnoreMouseEvents(true);win.setIgnoreMouseEvents=()=>{};
+ await ready();
+ await app.evaluate(({ipcMain})=>{
    ipcMain.removeHandler('weather');
    ipcMain.handle('weather',(_,city)=>{
      if(typeof city==='string')return [{name:'London',latitude:51,longitude:0}];
@@ -29,6 +33,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  console.log(dir);
  await shot('compact');
  assert.equal(await page.locator('#notch').evaluate(n=>n.offsetWidth),298);
+ for(const locale of ['zh-TW','ja','ko','en']){
+   await page.evaluate(lang=>window.quota.settings({locale:lang}),locale);
+   await page.waitForFunction(lang=>{
+     const now=new Date(),clock=document.querySelector('#notch .peek time'),two=n=>String(n).padStart(2,'0');
+     return clock?.textContent===now.toLocaleDateString(lang,{month:'short',day:'numeric',weekday:'short'}).replace('日週','日 週')+two(now.getHours())+':'+two(now.getMinutes());
+   },locale);
+   const gaps=await page.evaluate(()=>{
+     const box=s=>document.querySelector('#notch .peek '+s).getBoundingClientRect(),clock=box('time');
+     document.querySelector('#notch .peek>b').textContent='100%';
+     return [clock.left-box('img').right,document.querySelector('#notch .peek>b').getBoundingClientRect().left-clock.right];
+   }).catch(()=>null);
+   assert.ok(gaps?.every(gap=>gap>=6),locale+' '+gaps);
+ }
  await page.evaluate(()=>{window.framesMs=[];let prev;function collect(now){if(prev)framesMs.push(now-prev);prev=now;if(framesMs.length<1200)requestAnimationFrame(collect);}requestAnimationFrame(collect);});
  const move=(x,y)=>page.evaluate(([x,y])=>window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y})),[x,y]);
  await move(390,12);await page.waitForSelector('.weather-board h2');await page.waitForTimeout(550);await shot('wide');
@@ -89,7 +106,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  page=await app.firstWindow();
  page.setDefaultTimeout(5000);
  page.on('pageerror',e=>errors.push(e.message));
- await page.waitForSelector('#notch');
+ await ready();await page.waitForSelector('#notch');
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('notchCity')).name),'London');
  const layout=await app.evaluate(({BrowserWindow,screen})=>{
    const bounds=BrowserWindow.getAllWindows()[0].getBounds();

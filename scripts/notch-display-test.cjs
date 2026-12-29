@@ -7,7 +7,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const packaged=process.env.QUOTA_PACKAGED_EXE;
  const launch=()=>electron.launch({...(packaged?{executablePath:packaged}:{}),args:[...(packaged?[]:['.']),'--demo','--test-mode','--test-notch'],env});
  let app=await launch(),page;
- const open=async()=>{page=await app.firstWindow();page.setDefaultTimeout(5000);await page.waitForSelector('#app-version',{state:'attached'});};
+ const open=async()=>{page=await app.firstWindow();page.setDefaultTimeout(5000);await page.waitForSelector('#app-version:not(:empty)',{state:'attached'});};
  const where=()=>app.evaluate(({BrowserWindow,screen})=>{
    const b=BrowserWindow.getAllWindows()[0].getBounds(),d=screen.getDisplayMatching(b);
    return {b,id:String(d.id),area:d.workArea,scale:d.scaleFactor};
