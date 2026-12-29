@@ -103,7 +103,7 @@
    node(now,'small',t[11]+' '+deg(c.apparent_temperature)+' · '+t[9]+' '+c.relative_humidity_2m+'%');
    node(now,'small',t[10]+' '+Math.round(c.wind_speed_10m)+' km/h');
    const hours=node(board,'div','');node(hours,'strong',t[7]);
-   const strip=node(hours,'div',''),start=h.time.findIndex(v=>v>c.time);
+   const strip=node(hours,'div','');strip.className='hours';const start=h.time.findIndex(v=>v>c.time);
    for(let i=start;i>=0&&i<Math.min(start+8,h.time.length);i++){
      const hour=+h.time[i].slice(11,13),col=node(strip,'div',hour);
      node(col,'em',symbol(h.weather_code[i],h.is_day?.[i]??(hour>=6&&hour<18)));node(col,'b',deg(h.temperature_2m[i]));

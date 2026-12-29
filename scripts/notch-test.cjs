@@ -8,7 +8,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  let page=await app.firstWindow(),errors=[];
  page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
  await page.waitForSelector('#mini-claude');
- await app.evaluate(({ipcMain})=>{
+ // A real pointer over the test window would collapse the panel between synthetic moves.
+ await app.evaluate(({ipcMain,BrowserWindow})=>{
+   const win=BrowserWindow.getAllWindows()[0];win.setIgnoreMouseEvents(true);win.setIgnoreMouseEvents=()=>{};
    ipcMain.removeHandler('weather');
    ipcMain.handle('weather',(_,city)=>{
      if(typeof city==='string')return [{name:'London',latitude:51,longitude:0}];
@@ -32,6 +34,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await move(390,12);await page.waitForSelector('.weather-board h2');await page.waitForTimeout(550);await shot('wide');
  assert.equal(await page.locator('#notch em').count(),8);
  assert.deepEqual(await page.locator('#notch .weather-board>div:last-child>div').evaluateAll(rows=>rows.map(r=>r.classList.contains('today'))),[true,false,false,false]);
+ assert.equal(await page.locator('#notch .hours>div').count(),8);
+ assert.equal(await page.locator('#notch .weather-board').evaluate(n=>n.scrollHeight<=n.clientHeight),true);
  assert.equal(await page.locator('#notch .today').getAttribute('aria-current'),'date');
  for(const locale of ['zh-TW','ja','ko','en']){
    await page.evaluate(lang=>window.quota.settings({locale:lang}),locale);
