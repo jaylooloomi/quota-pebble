@@ -39,7 +39,7 @@ lib.XSync(display,0)
       await target.loadURL('data:text/html,<body style="margin:0;height:100vh">Pointer target</body>');
       target.show();owner.moveTop();
       const at=(x,y)=>screen.dipToScreenPoint({x:bounds.x+x,y:bounds.y+y});
-      return {id:owner.id,under:target.id,center:at(Math.floor(bounds.width/2),14),corner:at(4,260),out:at(25,355)};
+      return {id:owner.id,under:target.id,center:at(Math.floor(bounds.width/2),6),corner:at(4,260),out:at(25,355)};
     });
     const target=app.windows().find(p=>p.url().startsWith('data:'));
     assert.ok(target);
@@ -76,11 +76,12 @@ print(child.value)
     assert.equal(await page.locator('#notch.wide').count(),0);
     const focused=await app.evaluate(({BrowserWindow},id)=>BrowserWindow.fromId(id).isFocused(),id);
     point(center);
-    await page.waitForSelector('#notch.wide');
+    await page.waitForSelector('#notch:not(.away)');
     await page.waitForTimeout(450);
+    assert.equal(await page.locator('#notch.wide').count(),0);
     if(!windows)assert.equal(windowAtPointer(),ownerHandle);
     assert.equal(await app.evaluate(({BrowserWindow},id)=>BrowserWindow.fromId(id).isFocused(),id),focused);
-    point(out);await page.waitForSelector('#notch.wide',{state:'hidden'});
+    point(out);await page.waitForSelector('#notch.away',{state:'attached'});
     await page.waitForTimeout(420);
     point(corner);await page.waitForTimeout(180);
     if(!windows)assert.equal(windowAtPointer(),await recipient());
