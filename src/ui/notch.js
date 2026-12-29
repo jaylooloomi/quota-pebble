@@ -1,6 +1,7 @@
 (() => {
  const api=window.quota;
  const option=document.getElementById('notch-option'), toggle=document.getElementById('notch-mode');
+ const displayOption=document.getElementById('notch-display-option'),displaySelect=document.getElementById('notch-display');
  const root=document.createElement('aside');
  root.id='notch';root.setAttribute('data-localized-text','');root.hidden=true;
  root.innerHTML=`
@@ -25,6 +26,26 @@
  ja:['上部ノッチ','天気','使用量','タスク','メッセージ','設定','閉じる','時間別','週間予報','湿度','風速','体感','都市検索','オフライン','期限切れ','該当なし'],
  ko:['상단 노치','날씨','사용량','작업','메시지','설정','접기','시간별','예보','습도','풍속','체감','도시 검색','오프라인','오래됨','결과 없음']
  };
+ const screens={
+ 'zh-TW':{title:'劉海顯示在',auto:'自動（跟隨浮動小島）',missing:'已選的螢幕未連接',main:'主螢幕',left:'左側螢幕',right:'右側螢幕',above:'上方螢幕',below:'下方螢幕'},
+ en:{title:'Show notch on',auto:'Automatic (follow floating island)',missing:'Chosen screen disconnected',main:'Main screen',left:'Left screen',right:'Right screen',above:'Upper screen',below:'Lower screen'},
+ ja:{title:'ノッチの表示先',auto:'自動（フローティング表示に合わせる）',missing:'選択した画面は未接続',main:'メイン画面',left:'左の画面',right:'右の画面',above:'上の画面',below:'下の画面'},
+ ko:{title:'노치 표시 화면',auto:'자동(플로팅 창 위치)',missing:'선택한 화면이 연결되지 않음',main:'주 화면',left:'왼쪽 화면',right:'오른쪽 화면',above:'위쪽 화면',below:'아래쪽 화면'}
+ };
+ let shownDisplays='';
+ function updateDisplays(state,enabled){
+   const data=state.notchDisplays,choices=data?.choices??[];
+   displayOption.hidden=!enabled||choices.length<2&&!data?.chosen;
+   const key=JSON.stringify([state.settings.locale,data]);
+   if(displayOption.hidden||key===shownDisplays)return;
+   shownDisplays=key;
+   const s=screens[state.settings.locale]??screens.en;
+   displayOption.firstElementChild.textContent=s.title;
+   displaySelect.replaceChildren(new Option(s.auto,''),...choices.map(c=>new Option(s[c.side]+(c.number?' '+c.number:'')+(c.name?' · '+c.name:''),c.id)));
+   if(data.chosen==='missing'){const o=new Option(s.missing,'missing');o.disabled=true;displaySelect.append(o);}
+   displaySelect.value=data.chosen;
+ }
+ displaySelect.onchange=()=>api.settings({notchDisplay:displaySelect.value});
  let locale,t,active=false,open=false,hit,timer,last=0,seq=0;
  const cities=[['Taipei',25.04,121.56],['Tokyo',35.68,139.69],['Paris',48.86,2.35],['New York',40.71,-74]].map(([name,latitude,longitude])=>({name,latitude,longitude}));
  let city=cities[0];
@@ -132,7 +153,7 @@
  setInterval(()=>{if(active&&open&&Date.now()-last>=900000)load();},60000);
  window.PebbleNotch={update(state){
    const enabled=state.notchSupported&&state.settings.notch;
-   option.hidden=!state.notchSupported;toggle.checked=!!enabled;
+   option.hidden=!state.notchSupported;toggle.checked=!!enabled;updateDisplays(state,!!enabled);
    if(locale!==state.settings.locale||!t){
      locale=state.settings.locale;t=strings[locale]??strings.en;
      option.firstElementChild.textContent=t[0];q('strong').textContent=t[1];q('input').placeholder=t[12];
