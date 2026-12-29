@@ -56,30 +56,36 @@
 #notch nav svg {fill:none;stroke:currentColor;stroke-width:1.7;width:18px;height:18px}
 #notch .fold {font-size:18px}
 #notch .mode[hidden]+button {margin-left:auto}
-#notch .quota-board {height:210px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(200px,1fr);overflow:auto hidden;background:#151619;border:1px solid #2b2d33;border-radius:17px}
-#notch .service {min-width:0;display:flex;flex-direction:column;gap:12px;padding:15px 18px 13px}
-#notch .service+.service {border-left:1px solid #26282e}
-#notch .service header {display:flex;align-items:center;gap:7px;height:18px}
-#notch .service header img {width:16px;height:16px}
-#notch .service h3 {flex:none;max-width:65%;margin:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#notch .service header span {margin-left:auto;white-space:nowrap;font-size:10.5px;font-weight:500;color:#8b94a5}
+/* One row per service, sharing the height, so nothing ever needs to scroll. */
+#notch .quota-board {height:210px;display:grid;grid-auto-rows:minmax(0,1fr);overflow:hidden;background:#151619;border:1px solid #2b2d33;border-radius:17px}
+#notch .service {min-width:0;display:grid;grid-template-columns:205px minmax(0,1fr) minmax(0,1fr);column-gap:26px;align-items:center;padding:0 20px}
+#notch .service+.service {border-top:1px solid #26282e}
+#notch .service header {min-width:0;display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:10px;align-items:center}
+#notch .service header img {grid-row:1/3;width:20px;height:20px}
+#notch .service .name {display:flex;align-items:baseline;gap:7px;min-width:0;line-height:17px}
+#notch .service h3 {flex:none;max-width:100%;margin:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#notch .service .name span {white-space:nowrap;font-size:10.5px;font-weight:500;color:#8b94a5}
 #notch .service .tier {min-width:0;overflow:hidden;text-overflow:ellipsis}
-#notch .service header .more {margin-left:0;color:#c3cad8}
-#notch .service header span:first-of-type {margin-left:auto}
-#notch .service p {margin:0;font-size:12px}
+#notch .service .name .more {color:#c3cad8}
+#notch .service p {grid-column:2;margin:0;font-size:11px;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 #notch .service .note {color:#ffbe7d}
-#notch .window {display:grid;grid-template-columns:1fr auto;align-items:baseline;row-gap:4px;font-size:11.5px;color:#c3cad8}
+#notch .service .advice {color:#a8e0bf}
+#notch .window {min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;row-gap:2px;font-size:11.5px;line-height:17px;color:#c3cad8}
+#notch .window:last-child:nth-child(2) {grid-column:2/-1}
 #notch .window>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#notch .window b {font-size:14px;line-height:17px;color:#fff;font-variant-numeric:tabular-nums}
+#notch .window b {font-size:14px;color:#fff;font-variant-numeric:tabular-nums}
 #notch .window .meter {grid-column:1/-1;height:5px;border-radius:3px;background:#2d3038;overflow:hidden}
 #notch .window i {display:block;height:100%;border-radius:3px;background:#6fb6ff}
 #notch .window.warning i {background:#ff9f43}
 #notch .window.danger i {background:#ff6b6b}
 #notch .window small {grid-column:1/-1;font-size:10.5px;line-height:14px;font-weight:500;color:#8b94a5;font-variant-numeric:tabular-nums}
-#notch .service .fix {align-self:flex-start;padding:6px 14px;font-size:11.5px;background:#2b2e36}
+#notch .tight .window small {display:none}
+#notch .service .fix {grid-column:2/-1;justify-self:start;padding:5px 14px;font-size:11.5px;line-height:16px;background:#2b2e36}
 #notch .service .fix:hover {background:#3a3f4b}
+#notch .service .rest {grid-column:1;font-size:11.5px;color:#a9b3c6}
+#notch .service.none {grid-template-columns:auto;place-content:center;justify-items:center;row-gap:12px}
+#notch .service.none>* {grid-column:1;justify-self:center}
 #notch .service.dim .window {opacity:.55}
-#notch .advice {margin:auto 0 0;font-size:11.5px;line-height:16px;color:#a8e0bf;white-space:nowrap;font-variant-numeric:tabular-nums}
 #notch .weather-board {height:164px;background:#151619;border:10px solid #35373b;border-bottom:0;border-radius:17px 17px 0 0;display:grid;grid-template-columns:29% 48% 23%;padding:12px 16px;align-items:center;font:600 12px/1.5 Consolas,monospace;text-transform:uppercase}
 #notch .weather-board strong,#notch small {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #notch .weather-board>div {min-width:0;padding:0 6px}

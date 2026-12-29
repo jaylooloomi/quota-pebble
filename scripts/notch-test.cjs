@@ -163,6 +163,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await show({visible:{claude:false,codex:false,gemini:false},locale:'zh-TW'});
  assert.match(await board.textContent(),/所有服務已隱藏/);assert.equal(await board.locator('.fix').count(),1);
  await show({visible:{claude:true,codex:true,gemini:true},locale:'en'});
+ // More accounts make shorter rows, never a scroll bar, and none disappears without a word.
+ const added=[],fits=()=>board.evaluate(n=>({over:[n,...n.querySelectorAll('*')].filter(x=>getComputedStyle(x).display!=='inline'&&(x.scrollWidth>x.clientWidth+1||x.scrollHeight>x.clientHeight+3)).map(x=>x.textContent),bar:n.offsetHeight-n.clientHeight,rows:[...n.children].map(x=>x.getBoundingClientRect()).every((r,i,all)=>!i||r.top>=all[i-1].bottom-1&&r.left===all[0].left),last:n.lastElementChild.textContent,inside:n.lastElementChild.getBoundingClientRect().bottom<=n.getBoundingClientRect().bottom}));
+ for(let total=4;total<=8;total++){
+   added.push(await page.evaluate(async name=>(await window.quota.addAccount(name)).id,'Claude 個人 '+total));
+   await page.waitForFunction(n=>[...document.querySelectorAll('#cards .card')].filter(c=>!c.hidden).length===n,total);
+   for(const locale of ['en','ja','ko','zh-TW']){
+     await show({locale});const f=await fits();
+     assert.deepEqual([f.over,f.bar<=2,f.rows,f.inside],[[],true,true,true],total+' '+locale);
+     assert.equal(await board.locator('.service').count(),Math.min(total,6));
+   }
+   if(total>6)assert.match(await board.locator('.service').last().textContent(),new RegExp('還有 '+(total-5)+' 個帳號'));
+   if(total!==5)await shot('quota-'+total);
+ }
+ for(const id of added)await page.evaluate(id=>window.quota.removeAccount(id),id);
+ await show({locale:'en'});assert.equal(await board.locator('.service').count(),3);
  // Arrow keys move between the pages, and weather is one click away.
  await tab('quota').focus();await page.keyboard.press('ArrowRight');assert.equal(await tab('weather').getAttribute('aria-selected'),'true');
  assert.equal(await tab('weather').evaluate(n=>n===document.activeElement),true);

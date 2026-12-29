@@ -1,10 +1,10 @@
 // What the notch says about quotas and tasks. Numbers come from the panel, so the two never differ.
 (function(root){
   const words={
-    'zh-TW':{waiting:'等待',running:'執行中',inferred:'* 依本機事件推定',reset:t=>t+' 重置',passed:'已重置，等待更新',unknown:'重置時間未提供',day:'今天建議用',hour:'每小時建議用',reserve:'保留',fix:'到面板處理'},
-    en:{waiting:'Waiting',running:'Running',inferred:'* Inferred from local events',reset:t=>'Resets '+t,passed:'Reset, awaiting update',unknown:'Reset time not provided',day:'Suggested today:',hour:'Suggested per hour:',reserve:'Reserve',fix:'Open panel'},
-    ja:{waiting:'確認待ち',running:'実行中',inferred:'* ローカルイベントから推定',reset:t=>t+' リセット',passed:'リセット済み・更新待ち',unknown:'リセット時刻は未提供',day:'今日の目安',hour:'1時間の目安',reserve:'確保',fix:'パネルを開く'},
-    ko:{waiting:'대기',running:'실행 중',inferred:'* 로컬 이벤트로 추정',reset:t=>t+' 초기화',passed:'초기화됨, 업데이트 대기',unknown:'초기화 시간 미제공',day:'오늘 권장',hour:'시간당 권장',reserve:'예비',fix:'패널 열기'}
+    'zh-TW':{waiting:'等待',running:'執行中',inferred:'* 依本機事件推定',reset:t=>t+' 重置',passed:'已重置，等待更新',unknown:'重置時間未提供',day:'今天建議用',hour:'每小時建議用',reserve:'保留',fix:'到面板處理',rest:n=>'還有 '+n+' 個帳號',all:'到面板查看'},
+    en:{waiting:'Waiting',running:'Running',inferred:'* Inferred from local events',reset:t=>'Resets '+t,passed:'Reset, awaiting update',unknown:'Reset time not provided',day:'Suggested today:',hour:'Suggested per hour:',reserve:'Reserve',fix:'Open panel',rest:n=>n+' more accounts',all:'Open panel'},
+    ja:{waiting:'確認待ち',running:'実行中',inferred:'* ローカルイベントから推定',reset:t=>t+' リセット',passed:'リセット済み・更新待ち',unknown:'リセット時刻は未提供',day:'今日の目安',hour:'1時間の目安',reserve:'確保',fix:'パネルを開く',rest:n=>'ほか '+n+' 件のアカウント',all:'パネルで見る'},
+    ko:{waiting:'대기',running:'실행 중',inferred:'* 로컬 이벤트로 추정',reset:t=>t+' 초기화',passed:'초기화됨, 업데이트 대기',unknown:'초기화 시간 미제공',day:'오늘 권장',hour:'시간당 권장',reserve:'예비',fix:'패널 열기',rest:n=>'계정 '+n+'개 더 있음',all:'패널에서 보기'}
   };
   const text=locale=>words[locale]??words.en;
   // Same choice as the panel card, but never more than two so three services fit side by side.

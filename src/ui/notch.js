@@ -187,7 +187,7 @@
      const label=w=>translate(w.group?(w.group==='Claude and GPT models'?'Claude／GPT':w.group==='Gemini Models'?'Gemini':w.group)+' · '+w.label.split(' · ').at(-1):QuotaPresentation.windowLabel(w.label));
      const picked=NotchPanel.pickWindows(id,all,paced);
      return {id,base:baseId(id),name:id==='gemini'?(state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'):names[id],
-       note:s.enabled&&s.status==='ready'&&!expired?'':cardNodes[id].querySelector('.status-label').textContent,plan:s.reading?.plan??'',more:all.length-picked.length,
+       note:s.enabled&&s.status==='ready'&&!expired?'':cardNodes[id].querySelector('.status-label').textContent,plan:s.reading?.plan??'',more:all.length-picked.length,busy:s.enabled&&s.status==='loading',
        windows:picked.map(w=>({label:label(w),value:percent(w)+'%',tone:tone(w),reset:NotchPanel.resetText(w.resetsAt,locale)})),
        title:all.map(w=>label(w)+' · '+percent(w)+'%').join('\n'),
        advice:p?say[p.unit]+' '+paceNumber(p.allowance)+'%':'',basis:p?label(paced)+' · '+say.reserve+' '+paceNumber(p.reserve)+'%':''};
@@ -195,24 +195,32 @@
    const mode=translate(state.settings.remaining?'剩餘額度':'已用額度'),key=JSON.stringify([items,mode,locale]);
    if(key===shownServices)return;
    shownServices=key;q('.mode').textContent=mode;
-   q('.quota-board').replaceChildren(...items.map(item=>{
+   // Six rows fit. With more services the last row says how many are left.
+   const rows=items.length>6?items.slice(0,5):items;
+   q('.quota-board').classList.toggle('tight',items.length>4);
+   q('.quota-board').replaceChildren(...rows.map(item=>{
      const card=document.createElement('article'),head=node(card,'header',''),logo=document.createElement('img');
      card.className='service'+(item.note?' dim':'');card.dataset.provider=item.id;card.title=item.title;
-     logo.src='icons/'+item.base+'.svg';logo.alt='';head.append(logo);node(head,'h3',item.name).title=item.name;
-     if(item.note||item.plan){const note=node(head,'span',item.note||item.plan);note.className=item.note?'note':'tier';note.title=note.textContent;}
-     if(item.more)node(head,'span','+'+item.more).className='more';
+     logo.src='icons/'+item.base+'.svg';logo.alt='';head.append(logo);
+     const name=node(head,'div','');name.className='name';node(name,'h3',item.name).title=item.name;
+     if(item.plan){const tier=node(name,'span',item.plan);tier.className='tier';tier.title=item.plan;}
+     if(item.more)node(name,'span','+'+item.more).className='more';
+     if(item.note||item.advice){const line=node(head,'p',item.note||item.advice);line.className=item.note?'note':'advice';line.title=item.note||item.basis;}
      item.windows.forEach(w=>{
-       const row=node(card,'div','');row.className='window '+w.tone;
+       const row=node(card,'div','');row.className='window '+w.tone;row.title=w.label+' · '+w.value+'\n'+w.reset;
        node(row,'span',w.label);node(row,'b',w.value);
        const track=node(row,'div','');track.className='meter';node(track,'i','').style.width=w.value;
        node(row,'small',w.reset);
      });
-     if(!item.windows.length)fixButton(card,say.fix,'quota');
-     if(item.advice){const advice=node(card,'p',item.advice);advice.className='advice';advice.title=item.basis;}
+     if(!item.windows.length&&!item.busy)fixButton(card,say.fix,'quota');
      return card;
    }));
+   if(rows.length<items.length){
+     const rest=node(q('.quota-board'),'div','');rest.className='service';
+     node(rest,'span',say.rest(items.length-rows.length)).className='rest';fixButton(rest,say.all,'quota');
+   }
    if(!items.length){
-     const empty=node(q('.quota-board'),'div','');empty.className='service';
+     const empty=node(q('.quota-board'),'div','');empty.className='service none';
      node(empty,'p',translate('所有服務已隱藏，請到設定開啟顯示。'));fixButton(empty,say.fix,'settings');
    }
  }
