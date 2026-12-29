@@ -3,10 +3,16 @@
 .top-panel #island {border-radius:0 0 24px 24px}
 #notch {
  position:fixed;top:0;left:50%;transform:translateX(-50%);width:298px;height:45px;
- transition:width .36s cubic-bezier(.2,.85,.25,1),height .36s cubic-bezier(.2,.85,.25,1);
+ transition:width .36s cubic-bezier(.2,.85,.25,1),height .36s cubic-bezier(.2,.85,.25,1),transform .26s cubic-bezier(.2,.85,.25,1);
  color:#f6f8fc; font:600 12px Inter,"Segoe UI",sans-serif;
 }
 #notch.wide {width:100%;height:310px}
+#notch.away {transform:translate(-50%,calc(-100% - 12px))}
+/* Lands exactly on the screen edge while the notch is away. */
+#notch::after {content:"";position:absolute;top:calc(100% + 12px);left:50%;width:190px;height:3px;transform:translateX(-50%);border-radius:0 0 3px 3px;opacity:0;pointer-events:none;
+ background:linear-gradient(90deg,#97ccff00,#97ccff 22%,#d3f1ff 50%,#97ccff 78%,#97ccff00);filter:drop-shadow(0 0 3px #97ccff) drop-shadow(0 1px 6px #6fb6ff);transition:opacity .12s}
+#notch.away::after {opacity:1;transition:opacity .25s .18s}
+#notch.away .peek img {animation:none}
 #notch .rim {position:absolute;inset:0;overflow:visible;fill:#07080b;stroke:#d6faff;stroke-width:2;filter:drop-shadow(0 0 3px #97ccff);transition:filter .25s,stroke .25s}
 #notch.wide .rim {filter:drop-shadow(0 3px 4px #0005);stroke:#121316}
 #notch button {background:none;color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;border:0;border-radius:20px;font:inherit;padding:6px}
@@ -42,7 +48,7 @@
 #notch form div {position:absolute;bottom:100%;left:0;background:#26272c;border-radius:14px;padding:6px}
 #notch form div:empty {display:none}
 #notch form div button {max-width:none;margin:3px}
-@media(prefers-reduced-motion:reduce){#notch .peek img{animation:none}}
+@media(prefers-reduced-motion:reduce){#notch .peek img{animation:none}#notch{transition:none}}
 @media(max-width:700px){#notch .weather-board{font-size:10px;padding:10px 0}#notch em{font-size:14px}#notch .places small{display:none}}
 
 #notch h2 span{color:#ffbf45}

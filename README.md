@@ -26,7 +26,7 @@
 
 ### Windows top notch
 
-In Windows v1.33.0, turn on **Settings → Top notch**. Hover at the top center of the screen for hourly weather. Use the icons to open quotas, tasks, messages or settings. With several monitors, choose one under **Show notch on**. The floating island remains the default.
+In Windows v1.33.0, turn on **Settings → Top notch**. The notch hides behind a thin light at the top center of the screen. Rest the pointer there to show it. Click it for hourly weather. Use the icons to open quotas, tasks, messages or settings. With several monitors, choose one under **Show notch on**. The floating island remains the default.
 
 Weather requests send the selected city's coordinates to Open-Meteo. City searches send the place name you enter. The app does not request your device location.
 

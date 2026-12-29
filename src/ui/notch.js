@@ -46,7 +46,7 @@
    displaySelect.value=data.chosen;
  }
  displaySelect.onchange=()=>api.settings({notchDisplay:displaySelect.value});
- let locale,t,active=false,open=false,hit,timer,last=0,seq=0;
+ let locale,t,active=false,open=false,shown=false,near=false,hit,timer,last=0,seq=0;
  const cities=[['Taipei',25.04,121.56],['Tokyo',35.68,139.69],['Paris',48.86,2.35],['New York',40.71,-74]].map(([name,latitude,longitude])=>({name,latitude,longitude}));
  let city=cities[0];
  try{
@@ -132,27 +132,37 @@
  function change(value){
    clearTimeout(timer);
    if(open===value)return;
-   open=value;q('.peek').inert=open;root.classList.toggle('wide',open);q('.forecast').inert=!open;
+   open=value;q('.peek').inert=open||!shown;root.classList.toggle('wide',open);q('.forecast').inert=!open;
    if(!open){form.hidden=true;q('input').blur();}
    else if(Date.now()-last>600000)load();
  }
  function pointer(inside){
-   if(!active||inside===hit)return;
-   hit=inside;api.notchHit(hit);clearTimeout(timer);
-   if(hit)change(true);
-   else timer=setTimeout(()=>change(false),320);
+   if(!active||inside===near)return;
+   near=inside;clearTimeout(timer);take();
+   if(!near)timer=setTimeout(rest,320);
+   else if(!shown)timer=setTimeout(()=>present(true),90); // Ignore a pointer that only passes through.
  }
+ // Only the visible notch may receive clicks; while hidden they belong to the window below.
+ function take(){
+   const value=active&&shown&&near;
+   if(value!==hit){hit=value;api.notchHit(hit);}
+ }
+ function present(value){
+   shown=value;root.classList.toggle('away',!shown);q('.peek').inert=open||!shown;take();
+ }
+ function rest(){change(false);present(false);}
  function track(x,y){
    if(!active)return;
-   const box=root.getBoundingClientRect();
-   pointer(rim.isPointInFill(new DOMPoint(x-box.x,y-box.y)));
+   const center=innerWidth/2;
+   // Use the resting place, because the notch may still be sliding in.
+   pointer(Math.abs(x-center)<=130&&y>=0&&y<14||shown&&rim.isPointInFill(new DOMPoint(x-center+root.offsetWidth/2,y)));
  }
  api.onNotchPointer(point=>point?track(point.x,point.y):pointer(false));
  window.addEventListener('mousemove',e=>track(e.clientX,e.clientY));
  document.documentElement.addEventListener('mouseleave',()=>pointer(false));
  q('.forecast').inert=true;
  q('.peek').onclick=()=>change(true);
- q('.fold').onclick=()=>{change(false);pointer(false);};
+ q('.fold').onclick=()=>{near=false;clearTimeout(timer);rest();};
  root.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
    const view=b.dataset.view;
    setView(view==='settings'?'quota':view);
@@ -173,8 +183,8 @@
    const show=!!enabled&&!state.expanded;
    if(show!==active){
      active=show;root.hidden=!active;document.body.classList.toggle('notched',active);
-     clearTimeout(timer);change(false);hit=undefined;
-     if(active){draw();pointer(false);}
+     clearTimeout(timer);near=false;hit=undefined;change(false);present(active);
+     if(active){draw();timer=setTimeout(rest,2000);} // Show where it lives, then get out of the way.
    }
    if(active){
      tick();

@@ -48,7 +48,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  }
  await page.evaluate(()=>{window.framesMs=[];let prev;function collect(now){if(prev)framesMs.push(now-prev);prev=now;if(framesMs.length<1200)requestAnimationFrame(collect);}requestAnimationFrame(collect);});
  const move=(x,y)=>page.evaluate(([x,y])=>window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y})),[x,y]);
- await move(390,12);await page.waitForSelector('.weather-board h2');await page.waitForTimeout(550);await shot('wide');
+ const away=()=>page.locator('#notch.away').count(),wide=()=>page.locator('#notch.wide').count();
+ const hits=()=>app.evaluate(()=>global.notchHits.slice());
+ await app.evaluate(({ipcMain})=>{global.notchHits=[];ipcMain.removeHandler('notch-hit');ipcMain.handle('notch-hit',(_,v)=>{global.notchHits.push(v);});});
+ // Shown briefly after it is turned on, then out of the way.
+ await page.waitForSelector('#notch.away',{state:'attached'});await page.waitForTimeout(350);
+ assert.ok(await page.locator('#notch').evaluate(n=>n.getBoundingClientRect().bottom)<=-6);
+ assert.equal((await hits()).at(-1)??false,false);
+ // A thin light stays at the screen edge to show where the notch is.
+ const edge=()=>page.locator('#notch').evaluate(n=>{const s=getComputedStyle(n,'::after');return {top:n.getBoundingClientRect().bottom+parseFloat(s.top)-n.offsetHeight,height:parseFloat(s.height),opacity:+s.opacity};});
+ await page.waitForTimeout(300);assert.deepEqual(await edge(),{top:0,height:3,opacity:1});await shot('hidden');
+ // Passing below, beside or quickly through the top edge leaves it hidden and never takes the pointer.
+ for(const [x,y] of [[390,30],[200,4],[390,4]])await move(x,y);
+ await page.waitForTimeout(40);await move(390,60);await page.waitForTimeout(250);
+ assert.equal(await away(),1);assert.ok(!(await hits()).includes(true));
+ // Resting there shows the compact notch, but does not expand it.
+ await move(390,4);await page.waitForSelector('#notch:not(.away)');await page.waitForTimeout(600);
+ assert.equal(await wide(),0);assert.equal((await edge()).opacity,0);assert.equal((await hits()).at(-1),true);await shot('peek');
+ await move(390,30);await page.waitForTimeout(450);assert.equal(await away(),0);
+ await move(390,200);await page.waitForTimeout(420);assert.equal(await away(),1);assert.equal((await hits()).at(-1),false);
+ const expand=async()=>{await move(390,4);await page.waitForSelector('#notch:not(.away)');await page.locator('#notch .peek').click();await page.waitForSelector('#notch.wide');};
+ await expand();await page.waitForSelector('.weather-board h2');await page.waitForTimeout(550);await shot('wide');
  assert.equal(await page.locator('#notch em').count(),8);
  assert.deepEqual(await page.locator('#notch .weather-board>div:last-child>div').evaluateAll(rows=>rows.map(r=>r.classList.contains('today'))),[true,false,false,false]);
  assert.equal(await page.locator('#notch .hours>div').count(),8);
@@ -65,9 +85,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.getByText('London · 11:00').waitFor();
  for(let i=0;i<30;i++){
    await move(2,312);await page.waitForTimeout(360);
-   assert.equal(await page.locator('#notch.wide').count(),0);
-   await move(390,10);await page.waitForTimeout(45);
-   assert.equal(await page.locator('#notch.wide').count(),1);
+   assert.equal(await wide(),0);assert.equal(await away(),1);
+   await move(390,10);await page.waitForTimeout(150);
+   assert.equal(await away(),0);assert.equal(await wide(),0);
+   await page.evaluate(()=>document.querySelector('#notch .peek').click());assert.equal(await wide(),1);
  }
  const times=await page.evaluate(()=>framesMs.slice().sort((a,b)=>a-b));
  console.log('Virtual display frames',times.length,'p95 ms',times[Math.floor(times.length*.95)]);
@@ -79,14 +100,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
        if(last)intervals.push(now-last);
        last=now;
        const rect=root.getBoundingClientRect();
-       maxError=Math.max(maxError,Math.abs(rect.top),Math.abs(rect.x+rect.width/2-innerWidth/2));
+       maxError=Math.max(maxError,Math.abs(rect.x+rect.width/2-innerWidth/2));
        if(!done)requestAnimationFrame(sample);
      }
      requestAnimationFrame(sample);
      for(let i=0;i<30;i++){
        for(const [x,y,wait,width,height] of [[2,312,800,298,45],[390,10,480,784,310]]){
          window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y}));
+         if(width===784){await new Promise(r=>setTimeout(r,140));root.querySelector('.peek').click();}
          await new Promise(r=>setTimeout(r,wait));
+         if(root.getBoundingClientRect().top>(width===784?0:-51))throw Error('Wrong resting place at cycle '+i);
          if(root.offsetWidth!==width||root.offsetHeight!==height)throw Error('Incomplete transition at cycle '+i);
        }
      }
@@ -98,7 +121,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    assert.ok(metrics.p95<=20);
  }
  await page.click('#notch [data-view=quota]');await page.waitForSelector('#cards');
- await page.click('#collapse');await page.waitForSelector('#notch');await move(392,15);
+ const before=(await hits()).length;
+ await page.click('#collapse');await page.waitForSelector('#notch');await page.waitForTimeout(100);
+ // The main process must be told on every start, or the hidden area would swallow clicks.
+ assert.equal((await hits())[before],false);await expand();
  await page.click('#notch [data-view=tasks]');await page.waitForSelector('#task-panel');
  await page.click('#collapse');await page.waitForSelector('#notch');
  await app.close();
@@ -114,7 +140,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  });
  assert.equal(layout.bounds.y,layout.area.y);
  assert.ok(Math.abs(layout.bounds.x+layout.bounds.width/2-layout.area.x-layout.area.width/2)<=1);
- await move(392,15);await page.getByText('London · Offline').waitFor();
+ await expand();await page.getByText('London · Offline').waitFor();
  await page.click('#notch [data-view=settings]');await page.waitForSelector('#notch-mode');
  await page.click('#notch-mode');await page.waitForSelector('#toggle');
  assert.equal((await page.evaluate(()=>window.quota.getState())).settings.notch,false);
