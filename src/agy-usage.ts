@@ -19,18 +19,22 @@ export function findAgy(): AgyCommand | null {
   const file = [...known, ...(env.PATH || '').split(path.delimiter).filter(Boolean)].map(dir => path.join(dir, name)).find(existsSync);
   return file ? { file, args: [], env } : null;
 }
+// agy keeps two logins and uses the one this marker selects. The "unified" one is shared with
+// the Antigravity app.
+export const agySharesLogin = () => existsSync(path.join(homedir(), '.gemini', 'antigravity-unified-session'));
 // Without a login agy opens a browser, so it only starts when one is stored. This looks for
 // the entry's name and never reads its content.
 export async function agySignedIn(): Promise<boolean> {
-  const home = path.join(homedir(), '.gemini', 'antigravity-cli');
-  if (['antigravity-oauth-token', 'oauth_creds.json'].some(file => existsSync(path.join(home, file)))) return true;
+  const account = agySharesLogin() ? 'antigravity-unified' : 'antigravity';
+  const file = account === 'antigravity' ? 'antigravity-oauth-token' : 'antigravity-oauth-token-unified';
+  if (existsSync(path.join(homedir(), '.gemini', 'antigravity-cli', file))) return true;
   try {
     if (process.platform === 'win32') {
       const { stdout } = await exec(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmdkey.exe'), ['/list'], { windowsHide: true, timeout: 5000 });
-      return /target=gemini:antigravity(?:-unified)?\s/i.test(stdout + '\n');
+      return new RegExp(`target=gemini:${account}\\s`, 'i').test(stdout + '\n');
     }
     if (process.platform === 'darwin') {
-      await exec('/usr/bin/security', ['find-generic-password', '-s', 'gemini', '-a', 'antigravity'], { timeout: 5000 });
+      await exec('/usr/bin/security', ['find-generic-password', '-s', 'gemini', '-a', account], { timeout: 5000 });
       return true;
     }
   } catch { /* No entry. */ }
@@ -99,11 +103,15 @@ function envelope(stdout: string): any {
 }
 export class AgyUsage {
   private stopped = false;
+  private limitedUntil = 0;
+  sharedLogin = agySharesLogin;
   constructor(private find: () => AgyCommand | null = findAgy, private timeout = 30_000, private signedIn: () => Promise<boolean> = async () => true) {}
   // null: agy cannot be asked here, so another source may answer.
   async read(parse: (data: any) => Reading): Promise<Reading | null> {
     const command = this.find();
     if (!command || this.stopped || !await this.signedIn()) return null;
+    const wait = this.limitedUntil - Date.now();
+    if (wait > 0) throw new ProviderError('rate_limit', '服務暫時限制查詢頻率，等待後將自動重試', wait);
     const version = await run(command, ['--version'], Math.min(5000, this.timeout), false);
     const found = version.stdout.match(/(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
     if (version.code !== 0 || !found) throw new ProviderError('network', '無法確認 Antigravity 指令版本，稍後會自動重試');
@@ -112,7 +120,11 @@ export class AgyUsage {
     const result = await run(command, ['usage', '--output-format', 'json'], this.timeout), answer = envelope(result.stdout);
     // The question must never reach a model. If it did, never ask again in this session.
     if (answer?.num_turns > 0 || answer?.conversation_id || answer?.denied_actions?.length) { this.stopped = true; return null; }
-    if (result.code !== 0 || answer?.status !== 'SUCCESS' || answer.command?.name !== 'usage') throw failure(result.stdout + '\n' + result.stderr);
+    if (result.code !== 0 || answer?.status !== 'SUCCESS' || answer.command?.name !== 'usage') {
+      const error = failure(result.stdout + '\n' + result.stderr);
+      if (error.code === 'rate_limit') this.limitedUntil = Date.now() + error.retryAfterMs;
+      throw error;
+    }
     const groups = answer.command.data?.groups;
     return parse({ groups: Array.isArray(groups) ? groups.map((group: any) => ({ displayName: group?.name, buckets: Array.isArray(group?.buckets) ? group.buckets.map((b: any) => ({
       bucketId: b?.id, displayName: b?.name, window: b?.window, remainingFraction: b?.remaining_fraction, resetTime: b?.reset_time, disabled: b?.disabled })) : [] })) : [] });

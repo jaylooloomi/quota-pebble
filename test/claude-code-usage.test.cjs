@@ -43,13 +43,19 @@ test('Claude Code comes first and the web login of the same account is the backu
   const waiting=code(new ProviderError('waiting','w'));assert.equal((await service(waiting,web).read('claude')).source,'web');assert.equal(web.reads,1);
   await assert.rejects(service(code(new ProviderError('rate_limit','r')),web).read('claude'),e=>e.code==='rate_limit');assert.equal(web.reads,1);
   await assert.rejects(service(waiting,stub(undefined)).read('claude'),e=>e.code==='waiting');
-  await assert.rejects(service(waiting,stub({org},new ProviderError('network','n'))).read('claude'),e=>e.code==='waiting');
-  await assert.rejects(service(code(new ProviderError('network','c')),stub({org},new ProviderError('auth','a'))).read('claude'),e=>e.code==='auth');
+  await assert.rejects(service(waiting,stub({org,identity:key},new ProviderError('network','n'))).read('claude'),e=>e.code==='waiting');
+  const badWeb=()=>stub({org,identity:key},new ProviderError('auth','web'));
+  await assert.rejects(service(code(new ProviderError('network','c')),badWeb()).read('claude'),e=>e.code==='network','a short failure must not sign the card out');
+  await assert.rejects(service(code(new ProviderError('auth','c')),badWeb()).read('claude'),e=>e.message==='web');
 });
 test('a web login of another account is never mixed with Claude Code',async()=>{
-  for(const account of [{org:'22222222-2222-4222-8222-222222222222'},{org,identity:'someone-else'}]){
+  for(const account of [{org:'22222222-2222-4222-8222-222222222222'},{org,identity:'someone-else'},{org}]){
     const c=code(reading(key)),web=stub(account,reading('someone-else'));
     assert.equal((await service(c,web).read('claude')).identityKey,'someone-else');assert.equal(c.calls,0);
   }
   const extra=code(reading(key)),web=stub({org,identity:key},reading(key));await service(extra,web,'some-folder').read('claude');assert.equal(extra.calls,0);assert.equal(web.reads,1);
+});
+test('signing out is remembered, so Claude Code does not bring the card back',async()=>{
+  const c=code(reading(key)),web=stub(undefined,new ProviderError('auth','signed out'));web.signedOut=true;
+  await assert.rejects(service(c,web).read('claude'),e=>e.message==='signed out');assert.equal(c.calls,0);
 });

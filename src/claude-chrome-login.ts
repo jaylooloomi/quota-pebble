@@ -117,12 +117,16 @@ export class ClaudeChromeLogin {
     if(result.exceptionDetails||!response)throw new ProviderError('network','Claude 網頁配額連線失敗');
     return new Response(response.body,{status:response.status,headers:response.headers});
   }
-  async close(clearCookies=true){
+  private closing?:Promise<void>;
+  // Every caller waits for the same shutdown.
+  close(clearCookies=true){return this.closing??=this.shutDown(clearCookies);}
+  private async shutDown(clearCookies:boolean){
     this.cancelled=true;
-    if(this.closed)return;this.closed=true;
+    // `start` may still be looking for a leftover, or waiting for Chrome to answer.
+    if(this.closed&&(!this.child||this.child.exitCode!==null))return;this.closed=true;
     // Clear only this newly owned profile, never the user's normal Chrome.
     if(clearCookies)await this.call('Storage.clearCookies').catch(()=>{});
     await this.call('Browser.close').catch(()=>{});this.ws?.close();
-    if(this.child?.exitCode===null){await new Promise<void>(resolve=>{const timer=setTimeout(resolve,2000);this.child!.once('exit',()=>{clearTimeout(timer);resolve();});});if(this.child.exitCode===null)this.child.kill();}
+    if(this.child?.exitCode===null){await new Promise<void>(resolve=>{const timer=setTimeout(resolve,2000);this.child!.once('exit',()=>{clearTimeout(timer);resolve();});});if(this.child.exitCode===null){const ended=new Promise<void>(resolve=>{this.child!.once('exit',()=>resolve());setTimeout(resolve,1500);});this.child.kill();await ended;}}
   }
 }

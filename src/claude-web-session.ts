@@ -16,9 +16,13 @@ export class ClaudeWebSession {
   private active?:{partition:string;session:Session;source:ClaudeWebQuota;chrome?:ClaudeChromeLogin};
   private pending?:{partition:string;session:Session;source:ClaudeWebQuota;window?:BrowserWindow;chrome?:ClaudeChromeLogin;userAgent?:string;chromeDirectory?:string};
   private file:string;
+  private starting?:ClaudeChromeLogin;
+  private closed=false;
+  /** True after a sign-out, until the next sign-in. */
+  signedOut=false;
   constructor(private root:string,private text:(value:string)=>string=value=>value,private useChrome=true){
     mkdirSync(root,{recursive:true,mode:0o700});this.file=path.join(root,'web-quota.json');
-    try{const b=JSON.parse(readFileSync(this.file,'utf8'));if(b.version===1&&/^persist:pebble-claude-web-[a-f0-9-]{36}$/.test(b.partition)&&uuid.test(b.org)&&(!b.chromeDirectory||uuid.test(b.chromeDirectory)))this.binding=b;}catch{}
+    try{const b=JSON.parse(readFileSync(this.file,'utf8'));this.signedOut=b===null;if(b.version===1&&/^persist:pebble-claude-web-[a-f0-9-]{36}$/.test(b.partition)&&uuid.test(b.org)&&(!b.chromeDirectory||uuid.test(b.chromeDirectory)))this.binding=b;}catch{}
   }
   private context(partition:string){
     const sess=session.fromPartition(partition,{cache:false});
@@ -27,7 +31,7 @@ export class ClaudeWebSession {
     sess.cookies.on('changed',(_event,cookie)=>{if(['sessionKey','lastActiveOrg'].includes(cookie.name))source.invalidate();});
     return{partition,session:sess,source};
   }
-  private save(binding:Binding){writeFileSync(this.file+'.tmp',JSON.stringify(binding),{mode:0o600});renameSync(this.file+'.tmp',this.file);this.binding=binding;}
+  private save(binding:Binding){writeFileSync(this.file+'.tmp',JSON.stringify(binding),{mode:0o600});renameSync(this.file+'.tmp',this.file);this.binding=binding;this.signedOut=false;}
   // Imports only an encrypted transfer from Pebble's own explicit validation window.
   // It never reads another application's cookie database.
   async importValidation(file:string){
@@ -47,10 +51,11 @@ export class ClaudeWebSession {
   }
   get account(){return this.binding&&{org:this.binding.org,identity:this.binding.identity};}
   async read():Promise<Reading>{
+    if(this.closed)throw new ProviderError('network','Pebble 正在結束');
     if(!this.binding)throw new ProviderError('auth','請在獨立的 Claude 登入視窗登入');
     // Chrome may have ended by itself. Start it again instead of failing from then on.
     if(this.active?.chrome&&!this.active.chrome.alive){await this.active.chrome.close(false);this.active=undefined;}
-    if(!this.active){const context=this.context(this.binding.partition);if(this.binding.chromeDirectory){const chrome=new ClaudeChromeLogin(path.join(this.root,this.binding.chromeDirectory,'chrome-login'),true);try{await chrome.start();}catch(error){await chrome.close(false);throw error;}this.active={...context,chrome,source:new ClaudeWebQuota(chrome.fetch.bind(chrome) as typeof fetch)};}else this.active=context;}
+    if(!this.active){const context=this.context(this.binding.partition);if(this.binding.chromeDirectory){const binding=this.binding,chrome=this.starting=new ClaudeChromeLogin(path.join(this.root,this.binding.chromeDirectory,'chrome-login'),true);try{await chrome.start();if(this.closed||this.binding!==binding)throw new ProviderError('network','Claude 帳號剛切換，稍後會自動重試');}catch(error){await chrome.close(false);throw error;}finally{this.starting=undefined;}this.active={...context,chrome,source:new ClaudeWebQuota(chrome.fetch.bind(chrome) as typeof fetch)};}else this.active=context;}
     if(this.binding.userAgent)this.active.session.setUserAgent(this.binding.userAgent);
     const binding=this.binding,reading=await this.active.source.read(binding.org);
     if(this.binding===binding&&binding.identity!==reading.identityKey)this.save({...binding,identity:reading.identityKey});
@@ -98,10 +103,10 @@ export class ClaudeWebSession {
   reopen(){if(this.pending?.chrome)void this.pending.chrome.focus();if(this.pending?.window&&!this.pending.window.isDestroyed()){this.pending.window.show();this.pending.window.focus();}}
   cancel(){if(this.pending?.window&&!this.pending.window.isDestroyed())this.pending.window.close();void this.pending?.chrome?.close();this.pending=undefined;}
   async logout(){
-    this.cancel();const binding=this.binding,active=this.active;this.binding=undefined;this.active=undefined;
+    this.cancel();const binding=this.binding,active=this.active;this.binding=undefined;this.active=undefined;this.signedOut=true;await this.starting?.close(false);
     writeFileSync(this.file+'.tmp','null',{mode:0o600});renameSync(this.file+'.tmp',this.file);
     if(active?.chrome)await active.chrome.close(true);else if(binding?.chromeDirectory){const chrome=new ClaudeChromeLogin(path.join(this.root,binding.chromeDirectory,'chrome-login'),true);await chrome.start();await chrome.close(true);}
     if(binding)await session.fromPartition(binding.partition).clearStorageData();
   }
-  async close(){const pending=this.pending?.chrome;this.cancel();await Promise.all([pending?.close(),this.active?.chrome?.close(false)]);}
+  async close(){this.closed=true;const pending=this.pending?.chrome;this.cancel();await Promise.all([pending?.close(),this.starting?.close(false),this.active?.chrome?.close(false)]);}
 }

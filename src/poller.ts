@@ -11,8 +11,8 @@ export class Poller {
   private observationEpoch=new Map<ProviderId,number>();
   identityChanged(id:ProviderId){this.observationEpoch.set(id,(this.observationEpoch.get(id)??0)+1);}
   // With `strict` off, only automatic reads wait this long; a manual refresh may come after 10 seconds.
-  setMinimumInterval(id:ProviderId,ms:number,strict=true){this.minimum.set(id,ms);if(strict)this.soft.delete(id);else this.soft.add(id);}
-  private soft=new Set<ProviderId>();
+  setMinimumInterval(id:ProviderId,ms:number,strict:boolean|(()=>boolean)=true){this.minimum.set(id,ms);this.strict.set(id,typeof strict==='function'?strict:()=>strict);}
+  private strict=new Map<ProviderId,()=>boolean>();
   private inFlight = new Map<ProviderId, Promise<void>>();
   private failures = new Map<ProviderId, number>();
   private lastRequest = new Map<ProviderId, number>();
@@ -41,7 +41,7 @@ export class Poller {
     const now = this.now();
     if (!s.enabled || now < (this.rateLimitUntil.get(id) ?? 0)) return Promise.resolve();
     const afterReset = now >= (this.resetPoll.get(id) ?? Infinity);
-    const soft = manual && this.soft.has(id);
+    const soft = manual && this.strict.get(id)?.() === false;
     if(!afterReset&&!soft&&now-(this.lastRequest.get(id)??-Infinity)<(this.minimum.get(id)??0))return Promise.resolve();
     if (manual ? now - (this.lastRequest.get(id) ?? -Infinity) < (soft ? 10_000 : 5000) : now < s.nextPollAt) return Promise.resolve();
     this.lastRequest.set(id, now);

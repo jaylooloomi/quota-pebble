@@ -21,3 +21,24 @@ test('a hidden Chrome left by an earlier run is closed so a new one can start',{
     }
   }finally{await Promise.all(open.map(c=>c.close(false).catch(()=>{})));fs.rmSync(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});}
 });
+
+// ClaudeWebSession needs only these parts of Electron here. Nothing contacts Claude.
+require('node:module')._load=(load=>function(name,...rest){return name==='electron'?{session:{fromPartition:()=>({setPermissionRequestHandler(){},setUserAgent(){},cookies:{on(){}},fetch(){}})}}:load.call(this,name,...rest);})(require('node:module')._load);
+const {ClaudeWebSession}=require('../dist/claude-web-session'),uuid='11111111-1111-4111-8111-111111111111';
+const folder=saved=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-web-'));if(saved!==undefined)fs.writeFileSync(path.join(root,'web-quota.json'),JSON.stringify(saved));return root;};
+test('a finished sign-out is remembered and a card never connected is not signed out',()=>{
+  assert.equal(new ClaudeWebSession(folder(null)).signedOut,true);assert.equal(new ClaudeWebSession(folder()).signedOut,false);
+});
+test('quitting closes a hidden Chrome that is still starting, and none starts afterwards',{skip:!chrome||process.platform!=='win32',timeout:60000},async()=>{
+  const root=folder({version:1,partition:'persist:pebble-claude-web-'+uuid,org:uuid,chromeDirectory:uuid}),web=new ClaudeWebSession(root),started=[];
+  const start=ClaudeChromeLogin.prototype.start;ClaudeChromeLogin.prototype.start=function(){started.push(this);return start.call(this);};
+  try{
+    const read=assert.rejects(web.read());while(!started[0]?.pid)await new Promise(r=>setTimeout(r,20));
+    await web.close();assert.equal(alive(started[0].pid),false);await read;
+    await assert.rejects(web.read());assert.equal(started.length,1);
+  }finally{ClaudeChromeLogin.prototype.start=start;fs.rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:300});}
+});
+test('closing twice waits for the same shutdown',{skip:!chrome||process.platform!=='win32',timeout:60000},async()=>{
+  const dir=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'pebble-chrome-')),'chrome-login'),login=new ClaudeChromeLogin(dir,true);
+  await login.start();void login.close();await login.close();assert.equal(alive(login.pid),false);fs.rmSync(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});
+});

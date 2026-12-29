@@ -4,6 +4,7 @@ const reply=(data,extra)=>console.log(JSON.stringify({conversation_id:'',status:
 if(args[0]==='--version'){if(kind==='noversion')process.exit(3);console.log(kind==='old'?'1.5.21':'agy 1.6.4');process.exit(0);}
 if(args.join(' ')!=='usage --output-format json'||process.env.AGY_CLI_DISABLE_AUTO_UPDATE!=='true'){console.log('{"bad":"call"}');process.exit(9);}
 if(kind==='model'){require('fs').writeFileSync(require('path').join(process.env.CALLS_DIR,String(process.pid)),'');reply({groups:[]},{num_turns:1,conversation_id:'c'});}
+else if(kind==='limited'){require('fs').writeFileSync(require('path').join(process.env.CALLS_DIR,String(process.pid)),'');console.error('AGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}');process.exit(1);}
 else if(kind==='hang')setInterval(()=>{},1000);
 else if(kind==='leftover'){
   const child=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:['ignore','inherit','ignore']});

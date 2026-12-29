@@ -105,21 +105,31 @@ export function localAntigravityStatus(candidate: Candidate, port: number, metho
 }
 export class Antigravity {
   private identity:string|undefined;
-  private switching=false;
+  private switchEnds=0;
+  private appAccount=false;
+  private get switching(){return this.now()<this.switchEnds;}
+  private set switching(value:boolean){this.switchEnds=value?this.now()+10*60_000:0;}
   beginSwitch(){this.switching=true;}
   cancelSwitch(){this.switching=false;}
   get waitingForAccount(){return this.switching;}
   private acceptIdentity(value:unknown){
     const identity=typeof value==='string'?value.trim().toLowerCase():undefined;
+    if(this.switching){
+      // agy names no account. So the first account seen is the old one, unless the app was
+      // signed out before that ('').
+      this.identity??=identity??'';
+      if(identity&&identity!==this.identity)this.appAccount=true;
+    }
     if(this.switching&&(!identity||identity===this.identity))throw new ProviderError('auth','等待在 Antigravity 切換帳號，完成後會自動更新配額');
     if(identity)this.identity=identity;
     this.switching=false;
   }
-  constructor(private discover=discoverAntigravity,private status=localAntigravityStatus,private usage?:{read(parse:(data:any)=>Reading):Promise<Reading|null>}){}
+  constructor(private discover=discoverAntigravity,private status=localAntigravityStatus,private usage?:{read(parse:(data:any)=>Reading):Promise<Reading|null>;sharedLogin?():boolean},private now=Date.now){}
   // The official command answers without the app running. The app's local service is the backup.
   // While switching accounts only the local service can tell which account is signed in.
   async read():Promise<Reading>{
-    if(!this.usage||this.switching)return this.readLocal();
+    // After a switch in the app, agy may still hold the old account.
+    if(!this.usage||this.switching||this.appAccount&&!this.usage.sharedLogin?.())return this.readLocal();
     let error:unknown;
     try{const reading=await this.usage.read(parseAntigravitySummary);if(reading)return reading;}
     catch(e){if(e instanceof ProviderError&&e.code==='rate_limit')throw e;error=e;}
@@ -150,7 +160,14 @@ export class Antigravity {
     throw error??new ProviderError('network','Antigravity 配額服務尚未就緒，稍後會自動重試');
   }
   async connect(){
-    try{await this.read();return;}catch{/* Launch the installed app only if it is not already usable. */}
+    // Ask agy once at most. It is not started without a login, so ask again only in that case.
+    let asked=false;
+    const tryRead=async()=>{
+      if(this.usage&&!asked&&!this.switching)try{if(await this.usage.read(parseAntigravitySummary))return;}catch(e){asked=true;if(e instanceof ProviderError&&e.code==='rate_limit')throw e;}
+      await this.readLocal();
+    };
+    const limited=(e:unknown)=>{if(e instanceof ProviderError&&e.code==='rate_limit')throw e;};
+    try{await tryRead();return;}catch(e){limited(e);/* Launch the installed app only if it is not already usable. */}
     if(process.platform==='win32'){
       const executable=path.join(homedir(),'AppData/Local/Programs/Antigravity/Antigravity.exe');
       if(!existsSync(executable))throw new ProviderError('missing_cli','請先安裝並登入 Antigravity，再按連接 Antigravity');
@@ -158,7 +175,7 @@ export class Antigravity {
     }
     for(let attempt=0;attempt<8;attempt++){
       await new Promise(resolve=>setTimeout(resolve,1500));
-      try{await this.read();return;}catch{/* No inference is triggered; only read local account status. */}
+      try{await tryRead();return;}catch(e){limited(e);/* No inference is triggered; only read account status. */}
     }
     throw new ProviderError('auth','請在 Antigravity 完成 Google 登入；App 會持續自動偵測配額');
   }

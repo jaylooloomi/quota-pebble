@@ -46,3 +46,34 @@ test('a slow automatic pace does not hold back a manual refresh',async()=>{
   await p.refresh('gemini');now+=600000;await p.refresh('gemini');assert.equal(calls,1);
   await p.refresh('gemini',true);assert.equal(calls,2);now+=9000;await p.refresh('gemini',true);assert.equal(calls,2);now+=2000;await p.refresh('gemini',true);assert.equal(calls,3);
 });
+
+const app=(email,calls={n:0})=>[async()=>[{pid:1,token:'t',ports:[1]}],async(_c,_p,method)=>{calls.n++;if(typeof email.value==='object')throw email.value;return method==='GetUserStatus'?{userStatus:{email:email.value}}:{groups:[{displayName:'Gemini Models',buckets:[{bucketId:'gemini-weekly',window:'weekly',remainingFraction:.5}]}]};}];
+const fake=(result,shared=false)=>({asked:0,sharedLogin:()=>shared,async read(){this.asked++;if(result instanceof Error)throw result;return result;}});
+const fromAgy={provider:'gemini',plan:null,source:'agy',windows:[]};
+test('switching accounts waits for another account even when only agy was read before',async()=>{
+  const email={value:'old@example.test'},adapter=new Antigravity(...app(email),fake(fromAgy));
+  await adapter.read();adapter.beginSwitch();
+  await assert.rejects(adapter.read(),e=>e.code==='auth');assert.equal(adapter.waitingForAccount,true);
+  email.value='new@example.test';assert.ok(await adapter.read());assert.equal(adapter.waitingForAccount,false);
+});
+test('signing out in the app first counts as leaving the old account',async()=>{
+  const email={value:undefined},adapter=new Antigravity(...app(email),fake(fromAgy));adapter.beginSwitch();
+  await assert.rejects(adapter.read(),e=>e.code==='auth');email.value='new@example.test';assert.ok(await adapter.read());assert.equal(adapter.waitingForAccount,false);
+});
+test('waiting for another account ends after ten minutes',async()=>{
+  let now=0;const adapter=new Antigravity(async()=>[],undefined,fake(fromAgy),()=>now);adapter.beginSwitch();
+  await assert.rejects(adapter.read());now=600001;assert.equal(adapter.waitingForAccount,false);assert.equal((await adapter.read()).source,'agy');
+});
+test('after a switch agy is asked only when it shares the login of the app',async()=>{
+  for(const shared of [false,true]){
+    const email={value:'old@example.test'},usage=fake(fromAgy,shared),adapter=new Antigravity(...app(email),usage);
+    adapter.beginSwitch();await assert.rejects(adapter.read());email.value='new@example.test';await adapter.read();
+    const asked=usage.asked;assert.equal((await adapter.read()).source==='agy',shared);assert.equal(usage.asked>asked,shared);
+  }
+});
+test('connecting stops at a rate limit, and agy itself waits until the limit has passed',async()=>{
+  const limited=fake(new ProviderError('rate_limit','r',900000));
+  await assert.rejects(new Antigravity(async()=>[],undefined,limited).connect(),e=>e.code==='rate_limit');assert.equal(limited.asked,1);
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agy-')),usage=agy('limited',undefined,{CALLS_DIR:dir});
+  for(let i=0;i<2;i++)await assert.rejects(usage.read(),e=>e.code==='rate_limit'&&e.retryAfterMs>800000);assert.equal(fs.readdirSync(dir).length,1);
+});
