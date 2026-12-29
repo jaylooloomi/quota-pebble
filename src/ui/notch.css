@@ -46,6 +46,11 @@
 
 #notch h2 span{color:#ffbf45}
 #notch .weather-board>div:last-child b{line-height:16px}
+/* Drawn behind the row so its text stays aligned with the other days. */
+#notch .weather-board>div:last-child .today:nth-child(n) {position:relative;isolation:isolate;margin:9px 0;color:#fff6e2}
+#notch .today::before {content:"";position:absolute;inset:-4px -9px;z-index:-1;border:1px solid transparent;border-radius:9px;
+ background:linear-gradient(180deg,#2b2721,#1c1b1b) padding-box,linear-gradient(135deg,#ffe9bd,#c08b3a66 42%,#8a642c55 62%,#ffcf7a) border-box;
+ box-shadow:0 2px 8px #0007,0 0 10px #ffbf451f,inset 0 1px #ffffff12}
 
 /* Keep the settings actions visible on short work areas in all four locales. */
 .language-notch-row {display:flex;align-items:center;gap:18px}

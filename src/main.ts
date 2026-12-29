@@ -27,6 +27,7 @@ import {Accounts} from './accounts';
 import {Diagnostics} from './diagnostics';
 import {MorningHello} from './morning-hello';
 import {fitWindow,snapWindow,Dock,Rect} from './window-position';
+import {displayChoices,readDisplay,resolveDisplay,saveDisplay,SavedDisplay} from './notch-display';
 import { homedir } from 'node:os';
 import { ProviderError, ProviderId, ProviderState, providerIds, Reading } from './model';
 const demo = process.argv.includes('--demo');
@@ -41,7 +42,7 @@ if (testing) {
   app.setPath('userData', testData);
 }
 const petBackgrounds = ["meteor","meteor-day","cloud-day","cloud-night","sakura-day","sakura-night","coast-day","coast-night","snow-day","snow-night","greenhouse-day","greenhouse-night"] as const;
-type Settings = { notch?:boolean; taskCompletionNotifications:boolean; compactTaskSummary:boolean; petCharacter:'claude'|'codex'|'gemini'|'octopus'|'random'; petPlacement:'stage'|'title'; autoStart:boolean; petBackground:typeof petBackgrounds[number]; petRoam:boolean; petStyle:'smooth'; petIdle:boolean;petAlerts:boolean; morningHelloEnabled:boolean; morningHelloTime:string; locale: 'zh-TW' | 'en' | 'ja' | 'ko'; remaining: boolean; pacing: boolean; reserveDefaultsVersion:3; reservePercent: Record<ProviderId, number>; paceWindows: Partial<Record<ProviderId, string>>; alwaysOnTop: boolean; notifications: boolean; visible: Record<ProviderId, boolean>; enabled: Record<ProviderId, boolean>; order: string[]; googleSource: 'antigravity' | 'code_assist'; presentationVersion:2; dock?:Dock; x?: number; y?: number };
+type Settings = { notch?:boolean; notchDisplay?:SavedDisplay; taskCompletionNotifications:boolean; compactTaskSummary:boolean; petCharacter:'claude'|'codex'|'gemini'|'octopus'|'random'; petPlacement:'stage'|'title'; autoStart:boolean; petBackground:typeof petBackgrounds[number]; petRoam:boolean; petStyle:'smooth'; petIdle:boolean;petAlerts:boolean; morningHelloEnabled:boolean; morningHelloTime:string; locale: 'zh-TW' | 'en' | 'ja' | 'ko'; remaining: boolean; pacing: boolean; reserveDefaultsVersion:3; reservePercent: Record<ProviderId, number>; paceWindows: Partial<Record<ProviderId, string>>; alwaysOnTop: boolean; notifications: boolean; visible: Record<ProviderId, boolean>; enabled: Record<ProviderId, boolean>; order: string[]; googleSource: 'antigravity' | 'code_assist'; presentationVersion:2; dock?:Dock; x?: number; y?: number };
 let settings: Settings = { taskCompletionNotifications:true, compactTaskSummary:true, petCharacter:'claude', petPlacement:'stage', autoStart:true, petBackground:'meteor', petRoam:!demo, petStyle:'smooth', petIdle:!demo,petAlerts:!demo, morningHelloEnabled:true, morningHelloTime:'08:00', locale:'zh-TW', remaining: true, pacing:false, reserveDefaultsVersion:3, reservePercent:{claude:10,codex:10,gemini:10}, paceWindows:{}, alwaysOnTop: true, notifications: true, visible: { claude:true, codex:true, gemini:true }, enabled: { claude: true, gemini: true, codex: true }, order: ['claude','codex','gemini'], googleSource:'antigravity', presentationVersion:2 };
 function validOrder(raw: unknown): raw is string[] {
   return Array.isArray(raw) && raw.length >= 3 && raw.length <= 23 && new Set(raw).size === raw.length && providerIds.every(id=>raw.includes(id)) && raw.every(id => providerIds.includes(id) || (typeof id === 'string' && /^claude-account-[0-9a-f-]{36}$/.test(id)));
@@ -119,6 +120,7 @@ function readSettings() {
   try {
     const s = JSON.parse(readFileSync(path.join(app.getPath('userData'), 'preferences.json'), 'utf8'));
     settings.notch=notchSupported&&s.notch===true;
+    settings.notchDisplay=readDisplay(s.notchDisplay);
     if (validOrder(s.order)) settings.order = [...s.order];
     settings.locale=normalizeLocale(s.locale);
     if(['claude','codex','gemini','octopus','random'].includes(s.petCharacter))settings.petCharacter=s.petCharacter;
@@ -140,7 +142,7 @@ let accounts:Accounts;
 let autoReconnect:AutoReconnect|undefined;
 let diagnostics:Diagnostics|undefined;
 let morningHello:MorningHello|undefined;
-function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, platform: process.platform }; }
+function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, notchDisplays:notchDisplays(), platform: process.platform }; }
 function publish() {
   persistRateLimits();
   if(taskMonitor)taskPeak?.observe(taskMonitor.snapshot(),!paused);
@@ -176,11 +178,21 @@ function settlePosition(){
   const result=snapWindow(bounds,screen.getDisplayMatching(bounds).workArea);settings.dock=result.dock;
   applyBounds(result.bounds);settings.x=result.bounds.x;settings.y=result.bounds.y;saveSettings();
 }
+// Without a connected choice, stay on the screen where the floating island was left.
+function notchScreen(){
+  return resolveDisplay(settings.notchDisplay,screen.getAllDisplays())
+    ??(settings.x!=null&&settings.y!=null?screen.getDisplayMatching({x:settings.x,y:settings.y,width:464,height:76}):screen.getPrimaryDisplay());
+}
+function notchDisplays(){
+  if(!notchSupported)return;
+  const all=screen.getAllDisplays();
+  return {choices:displayChoices(all,screen.getPrimaryDisplay().id),chosen:settings.notchDisplay?String(resolveDisplay(settings.notchDisplay,all)?.id??'missing'):''};
+}
 function reposition() {
   if(!win||win.isDestroyed()||userDragging)return;
+  if(settings.notch)return applyBounds(notchBounds(notchScreen().workArea,expanded,panelHeight));
   const bounds = win.getBounds();
   const area = screen.getDisplayMatching(bounds).workArea;
-  if(settings.notch)return applyBounds(notchBounds(area,expanded,panelHeight));
   const width = Math.min(464, area.width);
   const height = Math.min(expanded ? panelHeight : 76+petHeight, area.height);
   applyBounds(fitWindow(bounds,area,width,height,settings.dock));
@@ -242,6 +254,10 @@ function installHandlers() {
         if(!settings.notch&&settings.x!=null&&settings.y!=null)win.setPosition(settings.x,settings.y);
         expanded=false;syncHit();
         reposition();
+      }
+      if(notchSupported&&typeof patch.notchDisplay==='string'){
+        const chosen=screen.getAllDisplays().find(d=>String(d.id)===patch.notchDisplay);
+        if(chosen||!patch.notchDisplay){settings.notchDisplay=chosen&&saveDisplay(chosen);if(settings.notch)reposition();}
       }
       if(typeof patch.autoStart==='boolean')patch={...patch,autoStart:syncLoginStartup(app,patch.autoStart,{platform:process.platform,packaged:app.isPackaged,demo,testing,executable:startupExecutable(process.env,process.execPath)})};
       if(typeof patch.morningHelloEnabled==='boolean')settings.morningHelloEnabled=patch.morningHelloEnabled;
@@ -396,8 +412,10 @@ else {
       clearTimeout(dragTimer);dragTimer=setTimeout(()=>{userDragging=false;settlePosition();reposition();win.webContents.send('pet-suspend','resume');},180);
     });
     win.on('moved',()=>{if(process.platform==='win32'){clearTimeout(dragTimer);userDragging=false;settlePosition();reposition();}win.webContents.send('pet-suspend','resume');});
-    screen.on('display-metrics-changed', reposition);
-    screen.on('display-removed', reposition);
+    const displaysChanged=()=>{reposition();publish();};
+    screen.on('display-metrics-changed', displaysChanged);
+    screen.on('display-added', displaysChanged);
+    screen.on('display-removed', displaysChanged);
     installHandlers(); makeTray();
     globalShortcut.register('CommandOrControl+Alt+Q', () => toggleWindow(win));
     powerMonitor.on('suspend', () => { paused = true; publish(); });
