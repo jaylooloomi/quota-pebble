@@ -19,11 +19,12 @@ export function chromeLoginArgs(directory:string,headless=false){
 }
 // Pebble's own hidden Chrome for exactly this profile. A visible sign-in window never counts.
 export function isLeftoverChrome(commandLine:string,directory:string){
-  const value=commandLine.match(/"--user-data-dir=([^"]*)"|--user-data-dir=(.*?)(?= --|"|$)/),used=value?.[1]??value?.[2];
+  const value=commandLine.match(/"--user-data-dir=([^"]*)"|--user-data-dir=(?:"([^"]*)"|(.*?)(?= --|"|$))/),used=value?.[1]??value?.[2]??value?.[3];
   return !!used&&path.resolve(used.trim()).toLowerCase()===path.resolve(directory).toLowerCase()&&/ --headless/.test(commandLine)&&!/ --type=/.test(commandLine);
 }
 const endpointOf=(directory:string)=>{try{const lines=readFileSync(path.join(directory,'DevToolsActivePort'),'utf8').trim().split('\n');return /^\d+$/.test(lines[0]??'')&&/^\/devtools\/browser\/[a-f0-9-]+$/.test(lines[1]??'')?`ws://127.0.0.1:${Number(lines[0])}${lines[1]}`:'';}catch{return '';}};
-// If Pebble was stopped, its hidden Chrome can live on and keep the profile locked.
+// If Pebble was stopped, or Chrome started itself again after an update, a hidden Chrome that
+// nobody controls keeps the profile locked.
 async function closeLeftoverChrome(directory:string){
   const endpoint=endpointOf(directory);
   if(endpoint)await new Promise<void>(resolve=>{
@@ -54,6 +55,7 @@ export class ClaudeChromeLogin {
   private sameOrigin=false;
   constructor(private directory:string,private headless=false){}
   get alive(){return !this.closed&&this.ws?.readyState===WebSocket.OPEN;}
+  private get ended(){return !!this.child&&(this.child.exitCode!==null||this.child.signalCode!==null);}
   get pid(){return this.child?.pid;}
   async start(){
     if(this.cancelled)throw new ProviderError('auth','Chrome 登入視窗已關閉');
@@ -129,10 +131,11 @@ export class ClaudeChromeLogin {
   private async shutDown(clearCookies:boolean){
     this.cancelled=true;
     // `start` may still be looking for a leftover, or waiting for Chrome to answer.
-    if(this.closed&&(!this.child||this.child.exitCode!==null))return;this.closed=true;
+    // Chrome starts itself again after an update, so an ended child can still have a successor.
+    if(this.closed&&(!this.child||this.ended)){if(this.child&&this.headless)await closeLeftoverChrome(this.directory);return;}this.closed=true;
     // Clear only this newly owned profile, never the user's normal Chrome.
     if(clearCookies)await this.call('Storage.clearCookies').catch(()=>{});
     await this.call('Browser.close').catch(()=>{});this.ws?.close();
-    if(this.child?.exitCode===null){await new Promise<void>(resolve=>{const timer=setTimeout(resolve,2000);this.child!.once('exit',()=>{clearTimeout(timer);resolve();});});if(this.child.exitCode===null){const ended=new Promise<void>(resolve=>{this.child!.once('exit',()=>resolve());setTimeout(resolve,1500);});this.child.kill();await ended;}}
+    if(this.child&&!this.ended){await new Promise<void>(resolve=>{const timer=setTimeout(resolve,2000);this.child!.once('exit',()=>{clearTimeout(timer);resolve();});});if(!this.ended){const ended=new Promise<void>(resolve=>{this.child!.once('exit',()=>resolve());setTimeout(resolve,1500);});this.child.kill();await ended;}}
   }
 }
