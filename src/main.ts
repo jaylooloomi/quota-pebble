@@ -3,6 +3,7 @@ import {weather} from './weather';
 import {notchBounds} from './window-position';
 import {taskSourceDiagnostics} from './task-source-diagnostics';
 import {ClaudeWebSession} from './claude-web-session';
+import {claudeCodePlaces} from './claude-code-usage';
 import {PetMessages} from './pet-messages';
 import {RssTitleTranslator} from './rss-translation';
 import {PetMessageWindow} from './pet-message-window';
@@ -357,7 +358,7 @@ else {
     const web=demo?undefined:new ClaudeWebSession(path.join(app.getPath('userData'),'claude-web','primary'),t);
     if(web&&!testing)diagnostics.webMigration(await web.importValidation(path.join(app.getPath('appData'),'quota-pebble-web-validation','verified-session.bin')).catch(()=>'failed'));
     providers = new Providers(new Gemini(new GeminiVault(app.getPath('userData'), safeStorage)), () => settings.googleSource,undefined,web);
-    poller = new Poller(id => demo ? Promise.resolve(demoReading(id)) : providers.read(id), publish,Date.now,(id,reading,time)=>{usageHistory.record(id,reading,time,id==='claude'?600000:120000);petGrowth.record(id,reading,time);});if(!demo){poller.setMinimumInterval('claude',900000);paceAntigravity();}
+    poller = new Poller(id => demo ? Promise.resolve(demoReading(id)) : providers.read(id), publish,Date.now,(id,reading,time)=>{usageHistory.record(id,reading,time,id==='claude'?600000:120000);petGrowth.record(id,reading,time);});if(!demo){poller.setMinimumInterval('claude',900000,false);paceAntigravity();}
     if(!demo){try{const limits=JSON.parse(readFileSync(path.join(app.getPath('userData'),'provider-cooldowns.json'),'utf8'));if(web&&limits.claude?.source!=='claude-web-v1')delete limits.claude;poller.restoreRateLimits(limits);}catch{/* No prior cooldowns. */}}
     connections = new Connections(providers, poller, openAuthUrl, publish, () => {
       if (!quitting && win && !win.isDestroyed()) { setExpanded(true); win.show(); win.focus(); }
@@ -375,10 +376,13 @@ else {
       const timer=setTimeout(()=>{if(!quitting){if(id==='claude')void poller.refresh('claude',true);else void accounts.refreshAccount(id);}},5500);timer.unref();
     },publish);
     credentialWatch = new CredentialWatch({
+      claude: [path.join(claudeCodePlaces().directory(), '.credentials.json')],
       gemini: [path.join(app.getPath('userData'), 'gemini-session.bin'), path.join(homedir(), '.gemini', 'oauth_creds.json')],
     }, async (id, modifiedAt) => {
       if (!poller.states[id].enabled || connections.states[id]?.pending) return;
       const state = poller.states[id];
+      // Claude Code renews its login every few hours. Read again only if that was missing.
+      if (id === 'claude') { if (state.status !== 'ready') await poller.refresh(id, true); return; }
       if (state.status === 'ready' && state.updatedAt && Date.parse(state.updatedAt) >= modifiedAt) return;
       await poller.authenticated(id);
       if (poller.states[id].status === 'ready') { connections.states[id] = { pending: false, phase: 'ready', message: '已偵測到登入更新，配額已自動同步' }; publish(); }
@@ -433,6 +437,9 @@ else {
       if(!demo&&morningHello){const current:any=snapshot();void morningHello.tick(settings.morningHelloEnabled,settings.morningHelloTime,['claude',...current.accounts.map((a:any)=>a.id)].map((id:string)=>({id,state:current.providers[id],pending:current.auth[id]?.pending})),paused);}
     }, 5000);
   });
-  app.on('before-quit', () => { clearInterval(pointerTimer);stopFullscreen?.();quitting = true;petMessageWindow?.close();petMessages?.close(); taskBubble?.close();taskMonitor?.close();clearInterval(interval);clearInterval(topTimer); clearTimeout(dragTimer); accounts?.close();providers?.close(); globalShortcut.unregisterAll(); saveSettings(); });
+  let chromeClosed=false;
+  app.on('before-quit', event => { if(chromeClosed)return; clearInterval(pointerTimer);stopFullscreen?.();quitting = true;petMessageWindow?.close();petMessages?.close(); taskBubble?.close();taskMonitor?.close();clearInterval(interval);clearInterval(topTimer); clearTimeout(dragTimer); const closing=Promise.all([accounts?.close(),providers?.close()]); globalShortcut.unregisterAll(); saveSettings();
+    // Wait for the hidden Chrome, or it would live on and lock its profile.
+    event.preventDefault();void Promise.race([closing.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,4000))]).then(()=>{chromeClosed=true;app.quit();}); });
   app.on('window-all-closed', () => { if (quitting) app.quit(); });
 }

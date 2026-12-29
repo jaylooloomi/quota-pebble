@@ -78,5 +78,5 @@ export class Accounts {
     }
     this.save();
   }
-  close(){for(const e of this.entries.values()){e.service.close();}this.save();}
+  close(){const closing=[...this.entries.values()].map(e=>e.service.close());this.save();return Promise.all(closing);}
 }

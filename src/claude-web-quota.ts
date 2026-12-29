@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {parseClaude,ProviderError,Reading} from './model';
 import {retryDelay} from './http';
+import {CLAUDE_SOURCE} from './claude-code-usage';
 
 const PLAN_ORDER=['Enterprise','Team','Ultra','Max','Pro','Free'] as const;
 type ClaudePlan=(typeof PLAN_ORDER)[number];
@@ -89,7 +90,7 @@ export class ClaudeWebQuota {
       const plan=selectPlan([organization.plan,claudeWebPlan(memberOrg),teamSeat])
         ??selectPlan([organization.capability,capabilityPlan(memberOrg)])
         ??(legacyPro?'Pro':null);
-      const reading={...parseClaude(data,plan),source:'Claude 網頁 · 非公開配額端點',identityKey:createHash('sha256').update(`${accountId}:${org}`).digest('hex')};
+      const reading={...parseClaude(data,plan),source:CLAUDE_SOURCE,identityKey:createHash('sha256').update(`${accountId}:${org}`).digest('hex')};
       this.cached={at:this.now(),org,reading};return reading;
     })();this.pending=job;void job.finally(()=>{this.pending=undefined;}).catch(()=>{});return job;
   }

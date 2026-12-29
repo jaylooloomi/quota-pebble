@@ -7,7 +7,7 @@ import {ProviderError,Reading} from './model';
 import {sessionTransfer} from './web-session-transfer';
 import {ClaudeChromeLogin} from './claude-chrome-login';
 
-type Binding={version:1;partition:string;org:string;userAgent?:string;chromeDirectory?:string};
+type Binding={version:1;partition:string;org:string;userAgent?:string;chromeDirectory?:string;identity?:string};
 const uuid=/^[a-f0-9-]{36}$/;
 const loginHosts=new Set(['claude.ai','accounts.google.com','appleid.apple.com','auth.anthropic.com','platform.claude.com']);
 export const allowedClaudeLoginUrl=(url:string)=>{try{const u=new URL(url);return u.protocol==='https:'&&loginHosts.has(u.hostname)&&!u.username&&!u.password;}catch{return false;}};
@@ -45,11 +45,16 @@ export class ClaudeWebSession {
     await context.session.cookies.flushStore();
     this.active=context;this.save({version:1,partition:context.partition,org});return 'imported';
   }
+  get account(){return this.binding&&{org:this.binding.org,identity:this.binding.identity};}
   async read():Promise<Reading>{
     if(!this.binding)throw new ProviderError('auth','請在獨立的 Claude 登入視窗登入');
+    // Chrome may have ended by itself. Start it again instead of failing from then on.
+    if(this.active?.chrome&&!this.active.chrome.alive){await this.active.chrome.close(false);this.active=undefined;}
     if(!this.active){const context=this.context(this.binding.partition);if(this.binding.chromeDirectory){const chrome=new ClaudeChromeLogin(path.join(this.root,this.binding.chromeDirectory,'chrome-login'),true);try{await chrome.start();}catch(error){await chrome.close(false);throw error;}this.active={...context,chrome,source:new ClaudeWebQuota(chrome.fetch.bind(chrome) as typeof fetch)};}else this.active=context;}
     if(this.binding.userAgent)this.active.session.setUserAgent(this.binding.userAgent);
-    return this.active.source.read(this.binding.org);
+    const binding=this.binding,reading=await this.active.source.read(binding.org);
+    if(this.binding===binding&&binding.identity!==reading.identityKey)this.save({...binding,identity:reading.identityKey});
+    return reading;
   }
   async prepare(){
     if(this.pending){this.reopen();return;}
@@ -86,8 +91,8 @@ export class ClaudeWebSession {
     const selected=choices.length===1||index>=0?{response:index>=0?index:0}:await (!pending.window||pending.window.isDestroyed()?dialog.showMessageBox(options):dialog.showMessageBox(pending.window,options));
     if(selected.response>=choices.length)throw new ProviderError('auth','已取消組織選擇');
     const org=choices[selected.response]!.id;
-    await pending.source.read(org);await pending.session.cookies.flushStore();
-    const previous=this.active;this.active=pending;this.save({version:1,partition:pending.partition,org,...(pending.chromeDirectory?{chromeDirectory:pending.chromeDirectory}:{})});this.pending=undefined;
+    const {identityKey:identity}=await pending.source.read(org);await pending.session.cookies.flushStore();
+    const previous=this.active;this.active=pending;this.save({version:1,partition:pending.partition,org,identity,...(pending.chromeDirectory?{chromeDirectory:pending.chromeDirectory}:{})});this.pending=undefined;
     if(pending.window&&!pending.window.isDestroyed())pending.window.close();await previous?.chrome?.close(false);
   }
   reopen(){if(this.pending?.chrome)void this.pending.chrome.focus();if(this.pending?.window&&!this.pending.window.isDestroyed()){this.pending.window.show();this.pending.window.focus();}}
@@ -98,5 +103,5 @@ export class ClaudeWebSession {
     if(active?.chrome)await active.chrome.close(true);else if(binding?.chromeDirectory){const chrome=new ClaudeChromeLogin(path.join(this.root,binding.chromeDirectory,'chrome-login'),true);await chrome.start();await chrome.close(true);}
     if(binding)await session.fromPartition(binding.partition).clearStorageData();
   }
-  close(){this.cancel();void this.active?.chrome?.close(false);}
+  async close(){const pending=this.pending?.chrome;this.cancel();await Promise.all([pending?.close(),this.active?.chrome?.close(false)]);}
 }

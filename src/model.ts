@@ -8,6 +8,8 @@ export interface QuotaWindow {
 }
 export interface Reading {
   identityKey?:string; provider: ProviderId; plan: string | null; windows: QuotaWindow[]; source: string;
+  /** Shown instead of `source` when several routes give the same quota. */
+  via?: string;
 }
 export interface ProviderState {
   provider: ProviderId; status: 'loading' | 'ready' | 'unavailable' | 'stale' | 'signed_out';

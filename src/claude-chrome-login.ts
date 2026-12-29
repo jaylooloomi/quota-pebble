@@ -1,4 +1,5 @@
-import {spawn,ChildProcess} from 'node:child_process';
+import {spawn,execFile,ChildProcess} from 'node:child_process';
+import {promisify} from 'node:util';
 import {existsSync,mkdirSync,readFileSync,unlinkSync} from 'node:fs';
 import path from 'node:path';
 import {homedir} from 'node:os';
@@ -15,6 +16,25 @@ export function chromeLoginArgs(directory:string,headless=false){
   if(path.basename(resolved)!=='chrome-login'||resolved===path.resolve(homedir())||resolved.includes('\Google\Chrome\User Data'))throw new Error('Dedicated Chrome login directory required');
   return ['--user-data-dir='+resolved,...(headless?['--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--headless=new']:[]),'--no-first-run','--no-default-browser-check','--new-window',headless?'about:blank':'https://claude.ai/new'];
 }
+// Pebble's own hidden Chrome for exactly this profile. A visible sign-in window never counts.
+export function isLeftoverChrome(commandLine:string,directory:string){
+  const value=commandLine.match(/"--user-data-dir=([^"]*)"|--user-data-dir=(.*?)(?= --|"|$)/),used=value?.[1]??value?.[2];
+  return !!used&&path.resolve(used.trim()).toLowerCase()===path.resolve(directory).toLowerCase()&&/ --headless/.test(commandLine)&&!/ --type=/.test(commandLine);
+}
+const endpointOf=(directory:string)=>{try{const lines=readFileSync(path.join(directory,'DevToolsActivePort'),'utf8').trim().split('\n');return /^\d+$/.test(lines[0]??'')&&/^\/devtools\/browser\/[a-f0-9-]+$/.test(lines[1]??'')?`ws://127.0.0.1:${Number(lines[0])}${lines[1]}`:'';}catch{return '';}};
+// If Pebble was stopped, its hidden Chrome can live on and keep the profile locked.
+async function closeLeftoverChrome(directory:string){
+  const endpoint=endpointOf(directory);
+  if(endpoint)await new Promise<void>(resolve=>{
+    const socket=new WebSocket(endpoint,{handshakeTimeout:1500}),timer=setTimeout(()=>socket.terminate(),4000);
+    socket.on('open',()=>socket.send(JSON.stringify({id:1,method:'Browser.close'})));socket.on('error',()=>{});socket.on('close',()=>{clearTimeout(timer);resolve();});
+  });
+  if(process.platform!=='win32')return;
+  const run=promisify(execFile),system=path.join(process.env.SystemRoot||'C:/Windows','System32');
+  const list=async()=>{const {stdout}=await run(path.join(system,'WindowsPowerShell/v1.0/powershell.exe'),['-NoLogo','-NoProfile','-NonInteractive','-Command',"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"],{windowsHide:true,timeout:10000,maxBuffer:8*1024*1024});
+    return stdout.split(/\r?\n/).flatMap(line=>{const row=line.match(/^(\d+) (.*)$/);return row&&isLeftoverChrome(row[2]!,directory)?[row[1]!]:[];});};
+  try{for(const pid of await list())await run(path.join(system,'taskkill.exe'),['/T','/F','/PID',pid],{windowsHide:true,timeout:5000}).catch(()=>{});}catch{/* Starting Chrome will report the problem. */}
+}
 export class ClaudeChromeLogin {
   private child?:ChildProcess;
   private ws:any;
@@ -27,16 +47,20 @@ export class ClaudeChromeLogin {
   private cancelled=false;
   private sameOrigin=false;
   constructor(private directory:string,private headless=false){}
+  get alive(){return !this.closed&&this.ws?.readyState===WebSocket.OPEN;}
+  get pid(){return this.child?.pid;}
   async start(){
     if(this.cancelled)throw new ProviderError('auth','Chrome 登入視窗已關閉');
     mkdirSync(this.directory,{recursive:true,mode:0o700});const args=chromeLoginArgs(this.directory,this.headless);
+    if(this.headless)await closeLeftoverChrome(this.directory);
+    if(this.cancelled)throw new ProviderError('auth','Chrome 登入視窗已關閉');
     if(this.headless)try{unlinkSync(path.join(this.directory,'DevToolsActivePort'));}catch{}
     this.child=spawn(findChrome(),args,{windowsHide:!!this.headless,stdio:'ignore'});
     this.child.on('error',()=>{this.closed=true;});this.child.on('exit',()=>{this.closed=true;this.ws?.close();});
     if(!this.headless)return;
     let endpoint='';
     for(let n=0;n<100&&!this.closed;n++){
-      try{const lines=readFileSync(path.join(this.directory,'DevToolsActivePort'),'utf8').trim().split('\n');if(/^\d+$/.test(lines[0]??'')&&/^\/devtools\/browser\/[a-f0-9-]+$/.test(lines[1]??'')){endpoint=`ws://127.0.0.1:${Number(lines[0])}${lines[1]}`;break;}}catch{}
+      endpoint=endpointOf(this.directory);if(endpoint)break;
       await new Promise(resolve=>setTimeout(resolve,100));
     }
     if(!endpoint)throw new ProviderError('network','無法啟動 Chrome 登入工作階段');
