@@ -62,6 +62,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const away=()=>page.locator('#notch.away').count(),wide=()=>page.locator('#notch.wide').count();
  const hits=()=>app.evaluate(()=>global.notchHits.slice());
  await app.evaluate(({ipcMain})=>{global.notchHits=[];ipcMain.removeHandler('notch-hit');ipcMain.handle('notch-hit',(_,v)=>{global.notchHits.push(v);});});
+ // Work in progress is counted on the compact notch; a waiting task turns it orange.
+ const push=tasks=>app.evaluate(({BrowserWindow},tasks)=>{global.testTasks=tasks;const win=BrowserWindow.getAllWindows()[0];
+   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&value.tasks||global.testTasks?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders}}:value);}
+ },tasks).then(()=>page.evaluate(()=>window.quota.settings({remaining:true})));
+ const chips=()=>page.locator('#notch .peek .task').allTextContents();
+ const orange=()=>page.locator('#notch').evaluate(n=>[n.classList.contains('waiting'),getComputedStyle(n,'::after').backgroundImage.includes('255, 159, 67')]);
+ assert.deepEqual(await chips(),[]);assert.deepEqual(await orange(),[false,false]);
+ await page.locator('#notch').evaluate(n=>n.classList.remove('away'));
+ for(const [locale,texts] of [['ja',['確認待ち 12*','実行中 34*']],['ko',['대기 12*','실행 중 34*']],['en',['Waiting 12*','Running 34*']],['zh-TW',['等待 12*','執行中 34*']]]){
+   await push({liveCoverage:true,inferred:true,counts:{waiting:12,running:34},rows:[]});await show({locale});
+   assert.deepEqual(await chips(),texts);await page.waitForTimeout(400);
+   const gaps=await page.evaluate(()=>{const box=s=>document.querySelector('#notch .peek '+s).getBoundingClientRect();document.querySelectorAll('#notch .quota b').forEach(b=>b.textContent='100%');return [box('.tasks').left-box('time').right,box('.quotas').left-box('.tasks').right,document.querySelector('#notch .peek').getBoundingClientRect().right-box('.quotas').right+6];});
+   assert.ok(gaps.every(gap=>gap>=6),locale+' '+gaps);
+ }
+ assert.deepEqual(await orange(),[true,true]);await shot('waiting');
+ await push({liveCoverage:true,inferred:false,counts:{waiting:0,running:2},rows:[]});
+ assert.deepEqual(await chips(),['執行中 2']);assert.deepEqual(await orange(),[false,false]);
+ await push({liveCoverage:false,counts:{waiting:3,running:2},rows:[]});
+ assert.deepEqual(await chips(),[]);assert.deepEqual(await orange(),[false,false]);
+ await show({locale:'en'});await page.waitForTimeout(400);assert.equal(await page.locator('#notch').evaluate(n=>n.offsetWidth),426);
+ await page.locator('#notch').evaluate(n=>n.classList.add('away'));
  // Shown briefly after it is turned on, then out of the way.
  await page.waitForSelector('#notch.away',{state:'attached'});await page.waitForTimeout(350);
  assert.ok(await page.locator('#notch').evaluate(n=>n.getBoundingClientRect().bottom)<=-6);
@@ -86,7 +107,67 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await move(390,30);await page.waitForTimeout(450);assert.equal(await away(),0);
  await move(390,200);await page.waitForTimeout(420);assert.equal(await away(),1);assert.equal((await hits()).at(-1),false);
  const expand=async()=>{await move(390,4);await page.waitForSelector('#notch:not(.away)');await page.locator('#notch .peek').click();await page.waitForSelector('#notch.wide');};
- await expand();await page.waitForSelector('.weather-board h2');await page.waitForTimeout(550);await shot('wide');
+ await push({liveCoverage:true,inferred:true,counts:{waiting:1,running:3},rows:[]});await page.waitForTimeout(400);
+ assert.deepEqual(await orange(),[true,true]);await shot('hidden-waiting');
+ // Opening the notch starts on the quota page.
+ await expand();await page.waitForTimeout(550);
+ const board=page.locator('#notch .quota-board'),weather=page.locator('#notch .weather-board'),tab=name=>page.locator('#notch [data-page='+name+']');
+ assert.equal(await board.isVisible(),true);assert.equal(await weather.isVisible(),false);
+ assert.equal(await page.locator('#notch .places').isVisible(),false);
+ assert.deepEqual([await tab('quota').getAttribute('aria-selected'),await tab('weather').getAttribute('aria-selected')],['true','false']);
+ const cards=()=>board.locator('.service').evaluateAll(all=>all.map(n=>({id:n.dataset.provider,values:[...n.querySelectorAll('.window b')].map(b=>b.textContent),bars:[...n.querySelectorAll('.window i')].map(i=>i.style.width),resets:[...n.querySelectorAll('.window small')].map(s=>s.textContent),advice:n.querySelector('.advice')?.textContent??''})));
+ const panel=()=>page.evaluate(()=>[...document.querySelectorAll('#cards .card')].filter(c=>!c.hidden).map(c=>({id:c.dataset.provider,values:[...c.querySelectorAll('.quota-number')].map(b=>b.textContent)})));
+ const numbers=list=>Object.fromEntries(list.map(c=>[c.id,c.values]));
+ const shown=await cards();console.log(JSON.stringify(shown));
+ assert.deepEqual(shown.map(c=>c.id),['claude','codex','gemini']);
+ assert.deepEqual(numbers(shown),numbers(await panel()));
+ for(const c of shown){assert.ok(c.values.length);assert.deepEqual(c.bars,c.values);assert.ok(c.resets.every(Boolean));}
+ assert.ok(await board.locator('.meter').evaluateAll(all=>all.every(bar=>{const a=bar.getBoundingClientRect(),b=bar.firstElementChild.getBoundingClientRect();return Math.abs(a.left-b.left)<.5&&Math.abs(b.width/a.width*100-parseFloat(bar.firstElementChild.style.width))<1;})),'bars start at the left edge');
+ assert.match(shown[0].advice,/^Suggested today: [\d.]+%$/);assert.match(shown[2].advice,/^Suggested per hour: [\d.]+%$/);
+ await show({remaining:false});assert.deepEqual(numbers(await cards()),numbers(await panel()));
+ assert.notDeepEqual(numbers(await cards()),numbers(shown));await show({remaining:true});
+ for(const locale of ['ja','ko','en','zh-TW']){
+   await show({locale});
+   assert.deepEqual(await board.evaluate(n=>[n,...n.querySelectorAll('*')].filter(x=>getComputedStyle(x).display!=='inline'&&(x.scrollWidth>x.clientWidth+1||x.scrollHeight>x.clientHeight+3)).map(x=>[x.tagName,x.textContent,x.scrollWidth-x.clientWidth,x.scrollHeight-x.clientHeight])),[],locale);
+ }
+ assert.deepEqual(await page.locator('#notch nav .task').allTextContents(),['等待 1*','執行中 3*']);
+ await shot('quota');
+ await show({enabled:{claude:false},visible:{codex:false}});
+ assert.deepEqual((await cards()).map(c=>[c.id,c.values.length]),[['claude',0],['gemini',2]]);
+ assert.equal(await board.locator('.service').first().locator('.note').textContent(),'已暫停');
+ assert.deepEqual(await board.locator('.fix').allTextContents(),['到面板處理']);await shot('quota-paused');
+ await show({enabled:{claude:true},visible:{codex:true},locale:'en'});await push({liveCoverage:false});
+ // Real shapes the demo lacks: grouped windows, extra limits, long or missing plan names, a signed-out service.
+ const lasting=new Date(Date.now()+3*864e5).toISOString(),limit=(id,label,usedPercent,group)=>({id,label,usedPercent,resetsAt:lasting,group});
+ await app.evaluate((_,providers)=>{global.testProviders=providers;},{
+   claude:{enabled:true,status:'signed_out',reading:null,error:null,updatedAt:null},
+   gemini:{enabled:true,status:'ready',updatedAt:new Date().toISOString(),reading:{provider:'gemini',plan:null,source:'t',windows:[limit('g5','Gemini · 5 小時',20,'Gemini Models'),limit('gw','Gemini · 每週',30,'Gemini Models')]}},
+   codex:{enabled:true,status:'ready',updatedAt:new Date().toISOString(),reading:{provider:'codex',plan:'Enterprise Agreement Plan',source:'t',windows:[limit('5h','5 小時',60),limit('7d','7 天',40),limit('s5','Spark 5 小時',50),limit('s7','Spark 7 天',10)]}}});
+ for(const locale of ['en','ko','zh-TW','ja']){
+   await show({locale});
+   const same=await page.evaluate(()=>{
+     const card=id=>document.querySelector('#cards .card[data-provider='+id+']'),mine=id=>document.querySelector('#notch .service[data-provider='+id+']');
+     return {note:[mine('claude').querySelector('.note').textContent,card('claude').querySelector('.status-label').textContent],
+       labels:[[...mine('gemini').querySelectorAll('.window>span')].map(n=>n.textContent).sort(),[...card('gemini').querySelectorAll('.window-label')].map(n=>n.textContent).sort()],
+       peek:document.querySelector('#notch .peek').title.split('\n').find(line=>line.startsWith('Claude')),mini:document.querySelector('#mini-claude').textContent};
+   });
+   assert.equal(same.note[0],same.note[1],locale);assert.deepEqual(same.labels[0],same.labels[1],locale);assert.equal(same.peek,'Claude · '+same.mini,locale);
+ }
+ const tier=id=>board.locator('.service[data-provider='+id+'] .tier').evaluateAll(all=>all.map(n=>[n.textContent,n.title]));
+ assert.deepEqual(await tier('gemini'),[]);assert.deepEqual(await tier('codex'),[['Enterprise Agreement Plan','Enterprise Agreement Plan']]);
+ assert.ok(await board.locator('.service[data-provider=codex] h3').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'a long plan never squeezes the name');
+ assert.deepEqual((await cards()).find(c=>c.id==='codex').values,['40%','60%']);
+ assert.equal(await board.locator('.service[data-provider=codex] .more').textContent(),'+2');await shot('quota-real');
+ await app.evaluate(()=>{global.testProviders=undefined;});
+ // With every service hidden there is still a way on.
+ await show({visible:{claude:false,codex:false,gemini:false},locale:'zh-TW'});
+ assert.match(await board.textContent(),/所有服務已隱藏/);assert.equal(await board.locator('.fix').count(),1);
+ await show({visible:{claude:true,codex:true,gemini:true},locale:'en'});
+ // Arrow keys move between the pages, and weather is one click away.
+ await tab('quota').focus();await page.keyboard.press('ArrowRight');assert.equal(await tab('weather').getAttribute('aria-selected'),'true');
+ assert.equal(await tab('weather').evaluate(n=>n===document.activeElement),true);
+ await page.keyboard.press('ArrowLeft');assert.equal(await board.isVisible(),true);
+ await tab('weather').click();await page.waitForSelector('.weather-board h2');assert.equal(await board.isVisible(),false);await shot('weather-now');await page.waitForTimeout(250);await shot('wide');
  assert.equal(await page.locator('#notch em').count(),8);
  assert.deepEqual(await page.locator('#notch .weather-board>div:last-child>div').evaluateAll(rows=>rows.map(r=>r.classList.contains('today'))),[true,false,false,false]);
  assert.equal(await page.locator('#notch .hours>div').count(),8);
@@ -101,12 +182,23 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.getByText('Tokyo · Offline').waitFor();
  await page.locator('.places button').last().click();await page.fill('#notch input','London');await page.press('#notch input','Enter');await page.click('#notch form div button');
  await page.getByText('London · 11:00').waitFor();
+ // On a narrow screen the task numbers never push the cat or the readings off it.
+ await push({liveCoverage:true,inferred:true,counts:{waiting:12,running:34},rows:[]});await show({locale:'ja'});
+ const cdp=await page.context().newCDPSession(page);
+ await move(2,312);await page.waitForSelector('#notch.away',{state:'attached'});
+ for(const width of [610,540,440]){
+   await cdp.send('Emulation.setDeviceMetricsOverride',{width,height:318,deviceScaleFactor:0,mobile:false});await page.waitForTimeout(450);
+   const room=await page.evaluate(()=>{const box=s=>document.querySelector('#notch .peek '+s).getBoundingClientRect(),n=document.getElementById('notch').getBoundingClientRect();return [innerWidth,n.left,innerWidth-n.right,box('.cat canvas').left,innerWidth-box('.quotas').right,box('.quotas').left-box('.tasks').right];});
+   assert.equal(room[0],width);assert.ok(room.slice(1).every(v=>v>=-.5),'narrow '+room);
+ }
+ await cdp.send('Emulation.clearDeviceMetricsOverride');await push({liveCoverage:false});await show({locale:'en'});await page.waitForTimeout(400);
  for(let i=0;i<30;i++){
    await move(2,312);await page.waitForSelector('#notch.away',{state:'attached',timeout:1000});
    assert.equal(await wide(),0);
    await move(390,10);await page.waitForSelector('#notch:not(.away)',{timeout:1000});
    assert.equal(await wide(),0);
    await page.evaluate(()=>document.querySelector('#notch .peek').click());assert.equal(await wide(),1);
+   assert.equal(await board.isVisible(),true); // Always opens on the quota page.
  }
  const times=await page.evaluate(()=>framesMs.slice().sort((a,b)=>a-b));
  console.log('Virtual display frames',times.length,'p95 ms',times[Math.floor(times.length*.95)]);
@@ -138,6 +230,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    assert.ok(metrics.maxError<=1);
    assert.ok(metrics.p95<=20);
  }
+ // A service without numbers leads to the panel, where it can be reconnected.
+ await show({enabled:{claude:false}});await tab('quota').click();await board.locator('.fix').click();await page.waitForSelector('#cards');
+ await show({enabled:{claude:true}});await page.click('#collapse');await page.waitForSelector('#notch');await expand();
  await page.click('#notch [data-view=quota]');await page.waitForSelector('#cards');
  const before=(await hits()).length;
  await page.click('#collapse');await page.waitForSelector('#notch');await page.waitForTimeout(100);
@@ -158,7 +253,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  });
  assert.equal(layout.bounds.y,layout.area.y);
  assert.ok(Math.abs(layout.bounds.x+layout.bounds.width/2-layout.area.x-layout.area.width/2)<=1);
- await expand();await page.getByText('London · Offline').waitFor();
+ await expand();await page.click('#notch [data-page=weather]');await page.getByText('London · Offline').waitFor();
  await page.click('#notch [data-view=settings]');await page.waitForSelector('#notch-mode');
  await page.click('#notch-mode');await page.waitForSelector('#toggle');
  assert.equal((await page.evaluate(()=>window.quota.getState())).settings.notch,false);

@@ -6,25 +6,26 @@
  root.id='notch';root.setAttribute('data-localized-text','');root.hidden=true;
  root.innerHTML=`
  <svg class="rim" width="100%" height="100%"><path/></svg>
- <button class="peek"><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="quotas"></span></button>
+ <button class="peek"><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="tasks"></span><span class="quotas"></span></button>
  <section class="forecast">
- <nav><strong></strong>
+ <nav><div class="pages" role="tablist"><button data-page="quota" role="tab" id="notch-tab-quota" aria-controls="notch-quota"></button><button data-page="weather" role="tab" id="notch-tab-weather" aria-controls="notch-weather"></button></div><small class="mode"></small>
  <button data-view="quota"><svg><use href="#i-chart"/></svg></button>
- <button data-view="tasks"><svg><use href="#i-tasks"/></svg></button>
+ <button data-view="tasks"><svg><use href="#i-tasks"/></svg><span class="tasks"></span></button>
  <button data-view="messages"><svg><use href="#i-message"/></svg></button>
  <button data-view="settings"><svg><use href="#i-settings"/></svg></button>
  <button class="fold">⌃</button></nav>
- <div class="weather-board" aria-live="polite"></div>
- <div class="places"></div>
+ <div class="quota-board" id="notch-quota" role="tabpanel" aria-labelledby="notch-tab-quota"></div>
+ <div class="weather-board" id="notch-weather" role="tabpanel" aria-labelledby="notch-tab-weather" aria-live="polite" hidden></div>
+ <div class="places" hidden></div>
  <form hidden><input maxlength="64" required><button>↵</button><button type="button">×</button><div></div></form>
  </section>`;
  document.body.append(root);
  const q=s=>root.querySelector(s),board=q('.weather-board'),form=q('form'),rim=q('path');
  const strings={
- 'zh-TW':['頂部劉海','天氣','額度','任務','訊息','設定','收合','逐時預報','未來幾天','濕度','風速','體感','搜尋城市','離線','過期','找不到城市'],
- en:['Top notch','Weather','Quota','Tasks','Messages','Settings','Collapse','Hourly','Next days','Humidity','Wind','Feels','Search city','Offline','Stale','No cities found'],
- ja:['上部ノッチ','天気','使用量','タスク','メッセージ','設定','閉じる','時間別','週間予報','湿度','風速','体感','都市検索','オフライン','期限切れ','該当なし'],
- ko:['상단 노치','날씨','사용량','작업','메시지','설정','접기','시간별','예보','습도','풍속','체감','도시 검색','오프라인','오래됨','결과 없음']
+ 'zh-TW':['頂部劉海','天氣','額度','任務','訊息','設定','收合','逐時預報','未來幾天','濕度','風速','體感','搜尋城市','離線','過期','找不到城市','完整面板'],
+ en:['Top notch','Weather','Quota','Tasks','Messages','Settings','Collapse','Hourly','Next days','Humidity','Wind','Feels','Search city','Offline','Stale','No cities found','Full panel'],
+ ja:['上部ノッチ','天気','使用量','タスク','メッセージ','設定','閉じる','時間別','週間予報','湿度','風速','体感','都市検索','オフライン','期限切れ','該当なし','詳細パネル'],
+ ko:['상단 노치','날씨','사용량','작업','메시지','설정','접기','시간별','예보','습도','풍속','체감','도시 검색','오프라인','오래됨','결과 없음','전체 패널']
  };
  const screens={
  'zh-TW':{title:'劉海顯示在',auto:'自動（跟隨浮動小島）',missing:'已選的螢幕未連接',main:'主螢幕',left:'左側螢幕',right:'右側螢幕',above:'上方螢幕',below:'下方螢幕'},
@@ -147,6 +148,74 @@
    if(!catFrame){catTime=performance.now();catFrame=requestAnimationFrame(drawCat);}
  }
  document.addEventListener('visibilitychange',wakeCat);reduced.addEventListener('change',wakeCat);
+ // The two pages of the open notch. It always opens on the quotas.
+ let page='quota';
+ const pages=[...root.querySelectorAll('[data-page]')];
+ function setPage(value){
+   page=value;form.hidden=true;
+   pages.forEach(b=>{const on=b.dataset.page===page;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;});
+   q('.quota-board').hidden=q('.mode').hidden=page!=='quota';board.hidden=q('.places').hidden=page!=='weather';
+   if(page==='weather'&&Date.now()-last>600000)load();
+ }
+ pages.forEach((b,i)=>{
+   b.onclick=()=>setPage(b.dataset.page);
+   b.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){const other=pages[1-i];setPage(other.dataset.page);other.focus();}};
+ });
+ let shownTasks='';
+ function tasks(state){
+   const parts=NotchPanel.taskSummary(state.tasks,locale),key=JSON.stringify(parts);
+   if(key===shownTasks)return;
+   shownTasks=key;
+   root.classList.toggle('waiting',parts.some(p=>p.kind==='waiting'));root.classList.toggle('busy',!!parts.length);
+   root.querySelectorAll('.tasks').forEach(box=>box.replaceChildren(...parts.map(p=>{
+     const n=document.createElement('span');n.className='task '+p.kind;n.textContent=p.text;return n;
+   })));
+ }
+ function openPanel(view){
+   setView(view==='settings'?'quota':view);
+   if(view==='settings')document.getElementById('settings-toggle').click();
+   api.expand(true);
+ }
+ function fixButton(parent,text,view){const b=node(parent,'button',text);b.className='fix';b.onclick=()=>openPanel(view);}
+ let shownServices='';
+ // Runs after the panel has rendered and been translated, and uses its own functions for every number and status.
+ function services(state){
+   const say=NotchPanel.text(locale),translate=value=>QuotaI18n.translate(value,locale);
+   const items=state.settings.order.filter(id=>state.providers[id]&&cardNodes[id]&&state.settings.visible?.[id]!==false).map(id=>{
+     const s=state.providers[id],expired=s.updatedAt&&Date.now()-Date.parse(s.updatedAt)>24*3600000;
+     const all=s.enabled&&!expired?QuotaPresentation.groupWindows(s.reading?.windows??[]):[],{w:paced,p}=paceData(id,all);
+     const label=w=>translate(w.group?(w.group==='Claude and GPT models'?'Claude／GPT':w.group==='Gemini Models'?'Gemini':w.group)+' · '+w.label.split(' · ').at(-1):QuotaPresentation.windowLabel(w.label));
+     const picked=NotchPanel.pickWindows(id,all,paced);
+     return {id,base:baseId(id),name:id==='gemini'?(state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'):names[id],
+       note:s.enabled&&s.status==='ready'&&!expired?'':cardNodes[id].querySelector('.status-label').textContent,plan:s.reading?.plan??'',more:all.length-picked.length,
+       windows:picked.map(w=>({label:label(w),value:percent(w)+'%',tone:tone(w),reset:NotchPanel.resetText(w.resetsAt,locale)})),
+       title:all.map(w=>label(w)+' · '+percent(w)+'%').join('\n'),
+       advice:p?say[p.unit]+' '+paceNumber(p.allowance)+'%':'',basis:p?label(paced)+' · '+say.reserve+' '+paceNumber(p.reserve)+'%':''};
+   });
+   const mode=translate(state.settings.remaining?'剩餘額度':'已用額度'),key=JSON.stringify([items,mode,locale]);
+   if(key===shownServices)return;
+   shownServices=key;q('.mode').textContent=mode;
+   q('.quota-board').replaceChildren(...items.map(item=>{
+     const card=document.createElement('article'),head=node(card,'header',''),logo=document.createElement('img');
+     card.className='service'+(item.note?' dim':'');card.dataset.provider=item.id;card.title=item.title;
+     logo.src='icons/'+item.base+'.svg';logo.alt='';head.append(logo);node(head,'h3',item.name).title=item.name;
+     if(item.note||item.plan){const note=node(head,'span',item.note||item.plan);note.className=item.note?'note':'tier';note.title=note.textContent;}
+     if(item.more)node(head,'span','+'+item.more).className='more';
+     item.windows.forEach(w=>{
+       const row=node(card,'div','');row.className='window '+w.tone;
+       node(row,'span',w.label);node(row,'b',w.value);
+       const track=node(row,'div','');track.className='meter';node(track,'i','').style.width=w.value;
+       node(row,'small',w.reset);
+     });
+     if(!item.windows.length)fixButton(card,say.fix,'quota');
+     if(item.advice){const advice=node(card,'p',item.advice);advice.className='advice';advice.title=item.basis;}
+     return card;
+   }));
+   if(!items.length){
+     const empty=node(q('.quota-board'),'div','');empty.className='service';
+     node(empty,'p',translate('所有服務已隱藏，請到設定開啟顯示。'));fixButton(empty,say.fix,'settings');
+   }
+ }
  let shownQuotas='';
  function quotas(state){
    const names={claude:'Claude',codex:'Codex',gemini:state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'};
@@ -154,9 +223,11 @@
      const value=button.querySelector('.mini-value'),known=!value.classList.contains('unknown'),last=button.querySelector('.mini-window').textContent;
      // After a failed update, keep the last reading but dim it.
      const text=known?value.textContent:button.classList.contains('stale')&&last.endsWith('%')?last:'–';
-     return {id:button.dataset.provider,text,known,status:QuotaI18n.translate(value.textContent,locale)};
+     return {id:button.dataset.provider,text,known,status:value.textContent};
    });
-   const key=JSON.stringify([items,names.gemini,locale]);
+   const working=NotchPanel.taskSummary(state.tasks,locale).map(p=>p.text);
+   if(working.length&&state.tasks.inferred)working.push(NotchPanel.text(locale).inferred);
+   const key=JSON.stringify([items,names.gemini,locale,working]);
    if(key===shownQuotas)return;
    shownQuotas=key;
    q('.quotas').replaceChildren(...items.map(item=>{
@@ -165,7 +236,7 @@
      logo.src='icons/'+item.id+'.svg';logo.alt=names[item.id];box.append(logo);node(box,'b',item.text);
      return box;
    }));
-   q('.peek').title=items.map(item=>names[item.id]+' · '+item.status).join('\n')||t[1];
+   q('.peek').title=[...working,...items.map(item=>names[item.id]+' · '+item.status)].join('\n')||t[1];
  }
  function draw(){
    const w=root.clientWidth,h=root.clientHeight-7,r=Math.min(26,h/3);
@@ -177,7 +248,7 @@
    if(open===value)return;
    open=value;q('.peek').inert=open||!shown;root.classList.toggle('wide',open);q('.forecast').inert=!open;wakeCat();
    if(!open){form.hidden=true;q('input').blur();}
-   else if(Date.now()-last>600000)load();
+   else setPage('quota');
  }
  function pointer(inside){
    if(!active||inside===near)return;
@@ -207,21 +278,18 @@
  q('.forecast').inert=true;
  q('.peek').onclick=()=>change(true);
  q('.fold').onclick=()=>{near=false;clearTimeout(timer);rest();};
- root.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
-   const view=b.dataset.view;
-   setView(view==='settings'?'quota':view);
-   if(view==='settings')document.getElementById('settings-toggle').click();
-   api.expand(true);
- });
+ root.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>openPanel(b.dataset.view));
  toggle.onchange=()=>api.settings({notch:toggle.checked});
- setInterval(()=>{if(active&&open&&Date.now()-last>=900000)load();},60000);
+ setInterval(()=>{if(active&&open&&page==='weather'&&Date.now()-last>=900000)load();},60000);
  window.PebbleNotch={update(state){
    const enabled=state.notchSupported&&state.settings.notch;
    option.hidden=!state.notchSupported;toggle.checked=!!enabled;updateDisplays(state,!!enabled);
    if(locale!==state.settings.locale||!t){
      locale=state.settings.locale;t=strings[locale]??strings.en;
-     option.firstElementChild.textContent=t[0];q('strong').textContent=t[1];q('input').placeholder=t[12];
-     root.querySelectorAll('nav button').forEach((b,i)=>b.title=t[i+2]);last=0;if(open)load();
+     option.firstElementChild.textContent=t[0];q('input').placeholder=t[12];
+     pages[0].textContent=t[2];pages[1].textContent=t[1];
+     root.querySelectorAll('nav>button').forEach((b,i)=>b.title=i?t[i+2]:t[16]);
+     last=0;shownTasks='';if(open&&page==='weather')load();
    }
    document.body.classList.toggle('top-panel',!!enabled&&state.expanded);
    const show=!!enabled&&!state.expanded;
@@ -232,7 +300,7 @@
    }
    if(active){
      tick();
-     quotas(state);
+     tasks(state);services(state);quotas(state);
    }
  }};
 })();

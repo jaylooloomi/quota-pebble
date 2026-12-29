@@ -1,0 +1,34 @@
+// What the notch says about quotas and tasks. Numbers come from the panel, so the two never differ.
+(function(root){
+  const words={
+    'zh-TW':{waiting:'等待',running:'執行中',inferred:'* 依本機事件推定',reset:t=>t+' 重置',passed:'已重置，等待更新',unknown:'重置時間未提供',day:'今天建議用',hour:'每小時建議用',reserve:'保留',fix:'到面板處理'},
+    en:{waiting:'Waiting',running:'Running',inferred:'* Inferred from local events',reset:t=>'Resets '+t,passed:'Reset, awaiting update',unknown:'Reset time not provided',day:'Suggested today:',hour:'Suggested per hour:',reserve:'Reserve',fix:'Open panel'},
+    ja:{waiting:'確認待ち',running:'実行中',inferred:'* ローカルイベントから推定',reset:t=>t+' リセット',passed:'リセット済み・更新待ち',unknown:'リセット時刻は未提供',day:'今日の目安',hour:'1時間の目安',reserve:'確保',fix:'パネルを開く'},
+    ko:{waiting:'대기',running:'실행 중',inferred:'* 로컬 이벤트로 추정',reset:t=>t+' 초기화',passed:'초기화됨, 업데이트 대기',unknown:'초기화 시간 미제공',day:'오늘 권장',hour:'시간당 권장',reserve:'예비',fix:'패널 열기'}
+  };
+  const text=locale=>words[locale]??words.en;
+  // Same choice as the panel card, but never more than two so three services fit side by side.
+  // `keep` is the window the suggestion is about; it always gets a row.
+  function pickWindows(id,windows,keep){
+    const claude=/^claude(-account-|$)/.test(id)&&windows.some(w=>/^seven_day_/.test(w.id));
+    if(claude){const main=windows.filter(w=>['five_hour','seven_day'].includes(w.id));return main.length?main:windows.slice(0,1);}
+    const byUse=(a,b)=>b.usedPercent-a.usedPercent,ranked=[...windows].sort((a,b)=>(b===keep)-(a===keep)||byUse(a,b));
+    const most=ranked.slice(0,2).sort(byUse);
+    return windows.some(w=>w.group)?most:windows.filter(w=>most.includes(w));
+  }
+  function resetText(date,locale,now=Date.now()){
+    const t=text(locale),at=new Date(date??NaN),two=n=>String(n).padStart(2,'0');
+    if(!Number.isFinite(at.getTime()))return t.unknown;
+    if(at<=now)return t.passed;
+    const time=two(at.getHours())+':'+two(at.getMinutes());
+    return t.reset(at.toDateString()===new Date(now).toDateString()?time:[at.toLocaleDateString(locale,{month:'numeric',day:'numeric'}),at.toLocaleDateString(locale,{weekday:'short'}),time].join(' '));
+  }
+  // Without current evidence there is no number to show; derived states keep their mark.
+  function taskSummary(tasks,locale){
+    if(!tasks?.liveCoverage)return [];
+    const t=text(locale),mark=tasks.inferred?'*':'';
+    return ['waiting','running'].filter(kind=>tasks.counts?.[kind]>0).map(kind=>({kind,text:t[kind]+' '+tasks.counts[kind]+mark}));
+  }
+  const api={text,pickWindows,resetText,taskSummary};
+  if(typeof module==='object'&&module.exports)module.exports=api;else root.NotchPanel=api;
+})(globalThis);
