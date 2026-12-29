@@ -65,6 +65,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  // Resting there shows the compact notch, but does not expand it.
  await move(390,4);await page.waitForSelector('#notch:not(.away)');await page.waitForTimeout(600);
  assert.equal(await wide(),0);assert.equal((await edge()).opacity,0);assert.equal((await hits()).at(-1),true);await shot('peek');
+ await page.locator('#notch .peek').hover();
+ assert.equal(await page.locator('#notch .peek').evaluate(n=>n.matches(':hover')&&getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
  await move(390,30);await page.waitForTimeout(450);assert.equal(await away(),0);
  await move(390,200);await page.waitForTimeout(420);assert.equal(await away(),1);assert.equal((await hits()).at(-1),false);
  const expand=async()=>{await move(390,4);await page.waitForSelector('#notch:not(.away)');await page.locator('#notch .peek').click();await page.waitForSelector('#notch.wide');};
