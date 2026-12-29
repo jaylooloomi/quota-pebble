@@ -77,3 +77,19 @@ test('connecting stops at a rate limit, and agy itself waits until the limit has
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agy-')),usage=agy('limited',undefined,{CALLS_DIR:dir});
   for(let i=0;i<2;i++)await assert.rejects(usage.read(),e=>e.code==='rate_limit'&&e.retryAfterMs>800000);assert.equal(fs.readdirSync(dir).length,1);
 });
+
+test('a status that fails while the app starts says nothing about the account',async()=>{
+  const [find,status]=app({value:'old@example.test'});let broken=true;
+  const adapter=new Antigravity(find,async(c,p,method)=>{if(broken&&method==='GetUserStatus')throw Error('starting');return status(c,p,method);},fake(fromAgy));adapter.beginSwitch();
+  await assert.rejects(adapter.read());broken=false;await assert.rejects(adapter.read());assert.equal(adapter.waitingForAccount,true);
+});
+test('an app that is signed out and has no quota still counts as leaving the old account',async()=>{
+  const [find,status]=app({value:'new@example.test'});let signedOut=true;
+  const adapter=new Antigravity(find,async(c,p,method)=>{if(signedOut){if(method==='GetUserStatus'||!method)return {};throw Error('no quota');}return status(c,p,method);},fake(fromAgy));adapter.beginSwitch();
+  await assert.rejects(adapter.read());signedOut=false;assert.ok(await adapter.read());assert.equal(adapter.waitingForAccount,false);
+});
+test('the choice for the account of the app is kept, and connecting respects it',async()=>{
+  const usage=fake(fromAgy);let saved=0;const first=new Antigravity(...app({value:'new@example.test'}),usage);first.onPreferApp=()=>saved++;
+  first.beginSwitch();first.identity='old@example.test';await first.read();assert.equal(saved,1);
+  const next=new Antigravity(...app({value:'new@example.test'}),usage);next.preferApp=true;await next.read();await next.connect();assert.equal(usage.asked,0);
+});

@@ -5,7 +5,7 @@ import path from 'node:path';
 import {ClaudeWebQuota} from './claude-web-quota';
 import {ProviderError,Reading} from './model';
 import {sessionTransfer} from './web-session-transfer';
-import {ClaudeChromeLogin} from './claude-chrome-login';
+import {ClaudeChromeLogin,deleteChromeProfile} from './claude-chrome-login';
 
 type Binding={version:1;partition:string;org:string;userAgent?:string;chromeDirectory?:string;identity?:string};
 const uuid=/^[a-f0-9-]{36}$/;
@@ -35,7 +35,7 @@ export class ClaudeWebSession {
   // Imports only an encrypted transfer from Pebble's own explicit validation window.
   // It never reads another application's cookie database.
   async importValidation(file:string){
-    if(this.binding)return 'already-bound';if(!existsSync(file))return 'missing-transfer';
+    if(this.binding||this.signedOut)return 'already-bound';if(!existsSync(file))return 'missing-transfer';
     const bytes=readFileSync(file);if(bytes.length>256*1024)return 'invalid-transfer';
     let transfer:any;try{transfer=JSON.parse(bytes.subarray(0,6).toString()==='DPAPI1'?(await sessionTransfer('unprotect',bytes.subarray(6))).toString('utf8'):safeStorage.decryptString(bytes));}catch{return 'decrypt-failed';}
     const cookies=Array.isArray(transfer)?transfer:transfer?.cookies;
@@ -101,12 +101,19 @@ export class ClaudeWebSession {
     if(pending.window&&!pending.window.isDestroyed())pending.window.close();await previous?.chrome?.close(false);
   }
   reopen(){if(this.pending?.chrome)void this.pending.chrome.focus();if(this.pending?.window&&!this.pending.window.isDestroyed()){this.pending.window.show();this.pending.window.focus();}}
-  cancel(){if(this.pending?.window&&!this.pending.window.isDestroyed())this.pending.window.close();void this.pending?.chrome?.close();this.pending=undefined;}
-  async logout(){
-    this.cancel();const binding=this.binding,active=this.active;this.binding=undefined;this.active=undefined;this.signedOut=true;await this.starting?.close(false);
-    writeFileSync(this.file+'.tmp','null',{mode:0o600});renameSync(this.file+'.tmp',this.file);
-    if(active?.chrome)await active.chrome.close(true);else if(binding?.chromeDirectory){const chrome=new ClaudeChromeLogin(path.join(this.root,binding.chromeDirectory,'chrome-login'),true);await chrome.start();await chrome.close(true);}
-    if(binding)await session.fromPartition(binding.partition).clearStorageData();
+  cancel(){if(this.pending?.window&&!this.pending.window.isDestroyed())this.pending.window.close();if(this.pending?.chrome)void this.track(this.pending.chrome.close()).catch(()=>{});this.pending=undefined;}
+  logout(){return this.track(this.signOut());}
+  private async signOut(){
+    this.cancel();const binding=this.binding,active=this.active;this.binding=undefined;this.active=undefined;
+    try{
+      await Promise.all([this.starting?.close(false),active?.chrome?.close(true)]);
+      if(binding?.chromeDirectory)await deleteChromeProfile(path.join(this.root,binding.chromeDirectory,'chrome-login'));
+      if(binding)await session.fromPartition(binding.partition).clearStorageData();
+      writeFileSync(this.file+'.tmp','null',{mode:0o600});renameSync(this.file+'.tmp',this.file);this.signedOut=true;
+    }catch(error){this.binding=binding;throw error;/* Still signed in, so it can be tried again. */}
   }
-  async close(){this.closed=true;const pending=this.pending?.chrome;this.cancel();await Promise.all([pending?.close(),this.starting?.close(false),this.active?.chrome?.close(false)]);}
+  // Quitting waits for every Chrome that is being closed.
+  private closing=new Set<Promise<unknown>>();
+  private track<T>(work:Promise<T>){const done=work.catch(()=>{}).finally(()=>this.closing.delete(done));this.closing.add(done);return work;}
+  async close(){this.closed=true;this.cancel();await Promise.all([...this.closing,this.starting?.close(false),this.active?.chrome?.close(false)]);}
 }

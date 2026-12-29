@@ -23,7 +23,7 @@ test('a hidden Chrome left by an earlier run is closed so a new one can start',{
 });
 
 // ClaudeWebSession needs only these parts of Electron here. Nothing contacts Claude.
-require('node:module')._load=(load=>function(name,...rest){return name==='electron'?{session:{fromPartition:()=>({setPermissionRequestHandler(){},setUserAgent(){},cookies:{on(){}},fetch(){}})}}:load.call(this,name,...rest);})(require('node:module')._load);
+require('node:module')._load=(load=>function(name,...rest){return name==='electron'?{session:{fromPartition:()=>({clearStorageData:async()=>{},setPermissionRequestHandler(){},setUserAgent(){},cookies:{on(){}},fetch(){}})}}:load.call(this,name,...rest);})(require('node:module')._load);
 const {ClaudeWebSession}=require('../dist/claude-web-session'),uuid='11111111-1111-4111-8111-111111111111';
 const folder=saved=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-web-'));if(saved!==undefined)fs.writeFileSync(path.join(root,'web-quota.json'),JSON.stringify(saved));return root;};
 test('a finished sign-out is remembered and a card never connected is not signed out',()=>{
@@ -41,4 +41,16 @@ test('quitting closes a hidden Chrome that is still starting, and none starts af
 test('closing twice waits for the same shutdown',{skip:!chrome||process.platform!=='win32',timeout:60000},async()=>{
   const dir=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'pebble-chrome-')),'chrome-login'),login=new ClaudeChromeLogin(dir,true);
   await login.start();void login.close();await login.close();assert.equal(alive(login.pid),false);fs.rmSync(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});
+});
+
+test('signing out closes a leftover Chrome and deletes its profile, and quitting waits for that',{skip:!chrome||process.platform!=='win32',timeout:60000},async()=>{
+  const root=folder({version:1,partition:'persist:pebble-claude-web-'+uuid,org:uuid,chromeDirectory:uuid}),web=new ClaudeWebSession(root);
+  const old=new ClaudeChromeLogin(path.join(root,uuid,'chrome-login'),true);await old.start();
+  const out=web.logout();await web.close();assert.equal(alive(old.pid),false);assert.equal(fs.existsSync(path.join(root,uuid)),false);await out;
+  assert.equal(fs.readFileSync(path.join(root,'web-quota.json'),'utf8'),'null');assert.equal(web.signedOut,true);assert.equal(web.account,undefined);fs.rmSync(root,{recursive:true,force:true});
+});
+test('removing an account waits for its Chrome before deleting the folder',async()=>{
+  const {Accounts}=require('../dist/accounts'),root=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-accounts-'));let folderAtClose,dir;
+  const accounts=new Accounts(root,d=>{dir=d;return {read:async()=>({}),cancelLogin(){},login:async()=>{},logout:async()=>{},submitCode(){},close:async()=>{await new Promise(r=>setTimeout(r,50));folderAtClose=fs.existsSync(d);}};},async()=>{},()=>{},()=>{});
+  await accounts.remove(accounts.add('Extra'));assert.equal(folderAtClose,true);assert.equal(fs.existsSync(dir),false);fs.rmSync(root,{recursive:true,force:true});
 });

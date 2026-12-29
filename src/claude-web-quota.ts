@@ -69,7 +69,7 @@ export class ClaudeWebQuota {
     if(!/^[a-f0-9-]{36}$/.test(org))return Promise.reject(new ProviderError('schema','Invalid Claude organization'));
     if(this.now()<this.until)return Promise.reject(new ProviderError('rate_limit','Claude 網頁配額查詢冷卻中',this.until-this.now()));
     const cachedAt=this.cached?.at??0,hasReset=this.cached?.reading.windows.some(w=>{const at=Date.parse(w.resetsAt??'');return at>cachedAt&&at<=this.now();});
-    if(this.cached?.org===org&&!hasReset&&this.now()-this.cached.at<15*60000)return Promise.resolve(this.cached.reading);
+    if(this.cached?.org===org&&!hasReset&&this.now()-this.cached.at<15*60000)return Promise.resolve({...this.cached.reading,readAt:new Date(this.cached.at).toISOString()});
     if(this.pending)return Promise.reject(new ProviderError('network','Claude 網頁配額查詢進行中'));
     const job=(async()=>{
       const account=await this.get('/api/account');

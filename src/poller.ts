@@ -22,6 +22,7 @@ export class Poller {
     this.states = Object.fromEntries(providerIds.map(provider => [provider, { provider, status: 'loading', reading: null, updatedAt: null, error: null, nextPollAt: 0, enabled: true }])) as Record<ProviderId, ProviderState>;
   }
   setEnabled(id: ProviderId, enabled: boolean) { this.states[id].enabled = enabled; this.changed(); }
+  clearRateLimit(id: ProviderId) { this.rateLimitUntil.delete(id); this.states[id].nextPollAt = 0; }
   restoreRateLimits(input: any) {
     for (const id of providerIds) {
       const value=input?.[id];
@@ -59,10 +60,10 @@ export class Poller {
     try {
       const reading = await this.fetcher(id);
       if (!s.enabled) return;
-      s.reading = reading; s.status = 'ready'; s.updatedAt = new Date(this.now()).toISOString(); s.error = null;
+      s.reading = reading; s.status = 'ready'; s.updatedAt = reading.readAt ?? new Date(this.now()).toISOString(); s.error = null;
       try{if(epoch===(this.observationEpoch.get(id)??0))this.observed?.(id,reading,s.updatedAt);}catch{/* History must never break quota polling. */}
       delete s.errorCode;
-      this.failures.delete(id); s.nextPollAt = this.now() + Math.max(120_000,this.minimum.get(id)??0);
+      this.failures.delete(id); s.nextPollAt = Math.max(this.now() + 30_000, Date.parse(s.updatedAt) + Math.max(120_000,this.minimum.get(id)??0));
       this.planResetPoll(id, reading);
       this.rateLimitUntil.delete(id);
     } catch (e) {

@@ -21,6 +21,8 @@ export class Providers {
   private claudeLogin = new ClaudeLogin();
   private authJobs = new Map<ProviderId, Promise<void>>();
   private antigravity = new Antigravity(undefined, undefined, new AgyUsage(undefined, undefined, agySignedIn));
+  /** Restores the choice of an earlier run and reports a new one. */
+  keepAntigravityChoice(preferApp:boolean,chosen:()=>void){this.antigravity.preferApp=preferApp;this.antigravity.onPreferApp=chosen;}
   beginAntigravitySwitch(){this.antigravity.beginSwitch();}
   cancelAntigravitySwitch(){this.antigravity.cancelSwitch();}
   get waitingForAntigravityAccount(){return this.antigravity.waitingForAccount;}

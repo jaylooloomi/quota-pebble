@@ -1,6 +1,7 @@
 import {spawn,execFile,ChildProcess} from 'node:child_process';
 import {promisify} from 'node:util';
 import {existsSync,mkdirSync,readFileSync,unlinkSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import path from 'node:path';
 import {homedir} from 'node:os';
 const WebSocket=require('ws');
@@ -34,6 +35,11 @@ async function closeLeftoverChrome(directory:string){
   const list=async()=>{const {stdout}=await run(path.join(system,'WindowsPowerShell/v1.0/powershell.exe'),['-NoLogo','-NoProfile','-NonInteractive','-Command',"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"],{windowsHide:true,timeout:10000,maxBuffer:8*1024*1024});
     return stdout.split(/\r?\n/).flatMap(line=>{const row=line.match(/^(\d+) (.*)$/);return row&&isLeftoverChrome(row[2]!,directory)?[row[1]!]:[];});};
   try{for(const pid of await list())await run(path.join(system,'taskkill.exe'),['/T','/F','/PID',pid],{windowsHide:true,timeout:5000}).catch(()=>{});}catch{/* Starting Chrome will report the problem. */}
+}
+// Deletes a profile Pebble made for one sign-in, and with it the session cookies.
+export async function deleteChromeProfile(directory:string){
+  chromeLoginArgs(directory);if(!existsSync(directory))return;
+  await closeLeftoverChrome(directory);await rm(path.dirname(directory),{recursive:true,force:true,maxRetries:15,retryDelay:200});
 }
 export class ClaudeChromeLogin {
   private child?:ChildProcess;

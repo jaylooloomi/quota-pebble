@@ -1,4 +1,5 @@
-import {mkdirSync,readFileSync,writeFileSync,renameSync,rmSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Poller} from './poller';
@@ -68,7 +69,7 @@ export class Accounts {
   reopen(id:unknown){return this.entry(id).connections.reopen('claude');}
   cancel(id:unknown){const e=this.entry(id);if(!e.connections.cancelPreparation())e.service.cancelLogin('claude');}
   async logout(id:unknown){const e=this.entry(id);if(e.connections.states.claude?.pending)throw new ProviderError('auth','請先取消或完成目前的登入');await e.service.logout('claude');e.profile.enabled=false;e.poller.setEnabled('claude',false);await e.poller.signedOut('claude');delete e.connections.states.claude;this.save();this.changed();}
-  async remove(id:unknown){const e=this.entry(id);e.service.cancelLogin('claude');e.profile.enabled=false;e.poller.setEnabled('claude',false);await e.poller.signedOut('claude');e.removed=true;e.service.close();this.entries.delete(e.profile.id);this.save();rmSync(this.directory(e.profile.id),{recursive:true,force:true});this.changed();}
+  async remove(id:unknown){const e=this.entry(id);e.service.cancelLogin('claude');e.profile.enabled=false;e.poller.setEnabled('claude',false);await e.poller.signedOut('claude');e.removed=true;await e.service.close();this.entries.delete(e.profile.id);this.save();await rm(this.directory(e.profile.id),{recursive:true,force:true,maxRetries:10,retryDelay:200});this.changed();}
   patch(patch:any){
     for(const [id,e] of this.entries){
       if(typeof patch.visible?.[id]==='boolean')e.profile.visible=patch.visible[id];

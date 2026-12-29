@@ -106,7 +106,10 @@ export function localAntigravityStatus(candidate: Candidate, port: number, metho
 export class Antigravity {
   private identity:string|undefined;
   private switchEnds=0;
-  private appAccount=false;
+  /** The user chose the account of the app. agy may still hold another one. */
+  preferApp=false;
+  onPreferApp?:()=>void;
+  private get useAgy(){return !!this.usage&&!this.switching&&(!this.preferApp||!!this.usage.sharedLogin?.());}
   private get switching(){return this.now()<this.switchEnds;}
   private set switching(value:boolean){this.switchEnds=value?this.now()+10*60_000:0;}
   beginSwitch(){this.switching=true;}
@@ -117,8 +120,8 @@ export class Antigravity {
     if(this.switching){
       // agy names no account. So the first account seen is the old one, unless the app was
       // signed out before that ('').
-      this.identity??=identity??'';
-      if(identity&&identity!==this.identity)this.appAccount=true;
+      this.identity??=identity;
+      if(identity&&identity!==this.identity){this.preferApp=true;this.onPreferApp?.();}
     }
     if(this.switching&&(!identity||identity===this.identity))throw new ProviderError('auth','等待在 Antigravity 切換帳號，完成後會自動更新配額');
     if(identity)this.identity=identity;
@@ -128,13 +131,13 @@ export class Antigravity {
   // The official command answers without the app running. The app's local service is the backup.
   // While switching accounts only the local service can tell which account is signed in.
   async read():Promise<Reading>{
-    // After a switch in the app, agy may still hold the old account.
-    if(!this.usage||this.switching||this.appAccount&&!this.usage.sharedLogin?.())return this.readLocal();
+    if(!this.useAgy)return this.readLocal();
     let error:unknown;
-    try{const reading=await this.usage.read(parseAntigravitySummary);if(reading)return reading;}
+    try{const reading=await this.usage!.read(parseAntigravitySummary);if(reading)return reading;}
     catch(e){if(e instanceof ProviderError&&e.code==='rate_limit')throw e;error=e;}
     try{return await this.readLocal();}catch(e){throw error??e;}
   }
+  private noteSignedOut(metadata:any){if(this.switching&&!metadata?.userStatus?.email)this.identity??='';}
   private async readLocal():Promise<Reading>{
     const candidates=await this.discover();
     if(!candidates.length)throw new ProviderError('auth','請開啟 Antigravity 並完成 Google 登入；此處會讀取 Antigravity 的 Gemini 配額');
@@ -146,14 +149,14 @@ export class Antigravity {
         try{
           const reading=parseAntigravitySummary(await this.status(candidate,port,'RetrieveUserQuotaSummary',protocol));
           let metadata:any;
-          try{metadata=await this.status(candidate,port,'GetUserStatus',protocol);}catch{/* Summary remains usable without plan metadata unless another source established identity. */}
+          try{metadata=await this.status(candidate,port,'GetUserStatus',protocol);this.noteSignedOut(metadata);}catch{/* Summary remains usable without plan metadata unless another source established identity. */}
           const identity=metadata?.userStatus?.email;
           if(fallbackIdentity&&(typeof identity!=='string'||identity.trim().toLowerCase()!==fallbackIdentity))continue;
           const plan=metadata?.userStatus?.planStatus?.planInfo?.planName;if(typeof plan==='string')reading.plan=plan;
           this.acceptIdentity(identity);reading.identityKey=typeof identity==='string'?createHash('sha256').update(identity.trim().toLowerCase()).digest('hex'):'unverified-'+randomUUID();return reading;
         }catch(e){if(e instanceof ProviderError&&e.code==='auth'&&this.switching)throw e;/* Older local services may not implement grouped summaries. */}
       }
-      try{const metadata=await this.status(candidate,port);const reading=parseAntigravity(metadata);if(!fallback){fallback=reading;const identity=metadata?.userStatus?.email;if(typeof identity==='string')fallbackIdentity=identity.trim().toLowerCase();}}
+      try{const metadata=await this.status(candidate,port);this.noteSignedOut(metadata);const reading=parseAntigravity(metadata);if(!fallback){fallback=reading;const identity=metadata?.userStatus?.email;if(typeof identity==='string')fallbackIdentity=identity.trim().toLowerCase();}}
       catch(e){if(e instanceof ProviderError)error=e;}
     }
     if(fallback){this.acceptIdentity(fallbackIdentity);fallback.identityKey=fallbackIdentity?createHash('sha256').update(fallbackIdentity).digest('hex'):'unverified-'+randomUUID();return fallback;}
@@ -163,7 +166,7 @@ export class Antigravity {
     // Ask agy once at most. It is not started without a login, so ask again only in that case.
     let asked=false;
     const tryRead=async()=>{
-      if(this.usage&&!asked&&!this.switching)try{if(await this.usage.read(parseAntigravitySummary))return;}catch(e){asked=true;if(e instanceof ProviderError&&e.code==='rate_limit')throw e;}
+      if(this.useAgy&&!asked)try{if(await this.usage!.read(parseAntigravitySummary))return;}catch(e){asked=true;if(e instanceof ProviderError&&e.code==='rate_limit')throw e;}
       await this.readLocal();
     };
     const limited=(e:unknown)=>{if(e instanceof ProviderError&&e.code==='rate_limit')throw e;};
