@@ -31,6 +31,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const move=(x,y)=>page.evaluate(([x,y])=>window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y})),[x,y]);
  await move(390,12);await page.waitForSelector('.weather-board h2');await page.waitForTimeout(550);await shot('wide');
  assert.equal(await page.locator('#notch em').count(),8);
+ assert.deepEqual(await page.locator('#notch .weather-board>div:last-child>div').evaluateAll(rows=>rows.map(r=>r.classList.contains('today'))),[true,false,false,false]);
+ assert.equal(await page.locator('#notch .today').getAttribute('aria-current'),'date');
  for(const locale of ['zh-TW','ja','ko','en']){
    await page.evaluate(lang=>window.quota.settings({locale:lang}),locale);
    await page.waitForSelector('#notch h2');

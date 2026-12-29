@@ -111,6 +111,7 @@
    const days=node(board,'div','');node(days,'strong',t[8]);
    d.time.slice(0,4).forEach((date,i)=>{
      const line=node(days,'div',new Date(date+'T12:00').toLocaleDateString(locale,{weekday:'short'}));
+     if(date===c.time.slice(0,10)){line.className='today';line.setAttribute('aria-current','date');}
      node(line,'b',symbol(d.weather_code[i])+' '+deg(d.temperature_2m_max[i])+' '+deg(d.temperature_2m_min[i]));
    });
  }
