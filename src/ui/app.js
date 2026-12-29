@@ -108,7 +108,8 @@ function countdown(date){
   if(hours<24)return `${hours} 小時 ${minutes%60} 分後重設`;
   return `${Math.floor(hours/24)} 天 ${hours%24} 小時後重設`;
 }
-function percent(w){return Math.round(state.settings.remaining?100-w.usedPercent:w.usedPercent);}
+function percent(w){return presentation.displayPercent(w.usedPercent,state.settings.remaining);}
+function shownWindows(s){return presentation.groupWindows(presentation.afterReset(s.reading?.windows??[]));}
 function retryLabel(s){
   if(!s.nextPollAt||s.nextPollAt<=Date.now())return '';
   const minutes=Math.max(1,Math.ceil((s.nextPollAt-Date.now())/60000));
@@ -118,7 +119,7 @@ function resetLabel(id,date){
   const formatted=presentation.resetDate(date,state.settings.locale);
   return formatted?countdown(date):'重設時間未提供';
 }
-function tone(w){return w.usedPercent>=95?'danger':w.usedPercent>=80?'warning':'';}
+const tone=presentation.tone;
 function ready(s){return s.enabled&&s.status==='ready'&&s.reading&&(!s.updatedAt||Date.now()-Date.parse(s.updatedAt)<24*3600000);}
 function sourceFor(id){
   if(id==='gemini')return state.settings.googleSource==='antigravity'?'Antigravity 本機服務的 Gemini 模型配額；沿用 Antigravity 帳號，需保持 Antigravity 執行。這不是 Gemini 網頁版或企業 Code Assist 額度。':'企業 Code Assist OAuth 配額；個人版請選擇 Antigravity 來源。';
@@ -228,7 +229,7 @@ function renderConnection(id,s,auth){
 function renderCard(id){
   const s=state.providers[id],card=cardNodes[id],auth=state.auth[id];
   const expired=s.updatedAt&&Date.now()-Date.parse(s.updatedAt)>24*3600000;
-  const allWindows=s.enabled&&!expired?presentation.groupWindows(s.reading?.windows??[]):[];
+  const allWindows=s.enabled&&!expired?shownWindows(s):[];
   const grouped=allWindows.some(w=>w.group);
   const scopedClaude=baseId(id)==='claude'&&allWindows.some(w=>/^seven_day_/.test(w.id));
   const primaryClaude=allWindows.filter(w=>['five_hour','seven_day'].includes(w.id));
@@ -291,19 +292,19 @@ function renderCard(id){
 function renderCompact(id,slot=id){
   const s=state.providers[id],expired=s.updatedAt&&Date.now()-Date.parse(s.updatedAt)>24*3600000;
   const limited=/429|限制查詢|查詢頻率/.test(s.error??'');
-  const allWindows=s.enabled&&!expired?presentation.groupWindows(s.reading?.windows??[]):[];
-  const mini=$(`mini-${slot}`),windowLabel=$(`window-${slot}`),button=document.querySelector(`.compact-provider[data-provider="${slot}"]`),w=presentation.weeklyWindow(allWindows);
+  const allWindows=s.enabled&&!expired?shownWindows(s):[];
+  const mini=$(`mini-${slot}`),windowLabel=$(`window-${slot}`),button=document.querySelector(`.compact-provider[data-provider="${slot}"]`),w=presentation.headlineWindow(allWindows);
   if(!mini)return;
   button.classList.toggle('unconnected',!w);button.classList.toggle('disabled',!s.enabled);button.classList.toggle('stale',s.status==='stale');
   mini.className=`mini-value${w&&s.enabled&&!expired&&s.status!=='stale'?'':' unknown'}`;
-  mini.textContent=!s.enabled?'暫停':expired?'資料過期':s.status==='stale'?'更新失敗':w?`${percent(w)}%`:s.status==='loading'?'同步中':s.status==='signed_out'?'未連接':limited?'限流中':s.reading?'未提供週額度':'讀取失敗';
+  mini.textContent=!s.enabled?'暫停':expired?'資料過期':s.status==='stale'?'更新失敗':w?`${percent(w)}%`:s.status==='loading'?'同步中':s.status==='signed_out'?'未連接':limited?'限流中':s.reading?'未提供配額':'讀取失敗';
   mini.textContent=paceText(mini.textContent);
   windowLabel.textContent=s.status==='stale'&&w?`${percent(w)}%`:w?presentation.shortWindow(w.label):'';
   windowLabel.setAttribute('aria-label',s.status==='stale'&&w?`上次資料 ${percent(w)}%`:windowLabel.textContent);
   if(id==='codex')button.querySelector('.mini-logo').src=s.status==='stale'?'icons/codex-error.svg':'icons/codex.svg';
   button.querySelector('.mini-alert').hidden=!['stale','unavailable','signed_out'].includes(s.status);
   const reset=w?presentation.resetDate(w.resetsAt,state.settings.locale):null;
-  const detail=w?`${paceText(w.label)} · ${paceText('剩餘')} ${Math.round(100-w.usedPercent)}% · ${paceText('已用')} ${Math.round(w.usedPercent)}%\n${paceText(countdown(w.resetsAt))}${reset?` (${reset})`:''}`:paceText(mini.textContent);
+  const detail=w?`${paceText(w.label)} · ${paceText('剩餘')} ${presentation.displayPercent(w.usedPercent,true)}% · ${paceText('已用')} ${presentation.displayPercent(w.usedPercent,false)}%\n${paceText(countdown(w.resetsAt))}${reset?` (${reset})`:''}`:paceText(mini.textContent);
   button.title=`${names[id]}\n${detail}${s.error?`\n${s.error}`:''}${s.status==='stale'?`\n${paceText('更新失敗')}`:''}`;button.setAttribute('data-localized-title','');
   mini.removeAttribute('title');
   button.querySelector('.mini-track').hidden=!w;

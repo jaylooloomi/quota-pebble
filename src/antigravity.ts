@@ -16,10 +16,10 @@ export function parseAntigravitySummary(data:any,plan:string|null=null):Reading 
   const windows=groups.flatMap((group:any,index:number)=>{
     if(typeof group?.displayName!=='string'||!Array.isArray(group.buckets))return [];
     return group.buckets.flatMap((bucket:any,bucketIndex:number)=>{
-      const fraction=bucket?.remainingFraction;
-      if(typeof fraction!=='number'||!Number.isFinite(fraction)||fraction<0||fraction>1||bucket.isEnabled===false||bucket.enabled===false)return [];
+      const fraction=bucket?.remainingFraction??bucket?.remaining?.remainingFraction;
+      if(typeof fraction!=='number'||!Number.isFinite(fraction)||fraction<0||fraction>1||bucket.isEnabled===false||bucket.enabled===false||bucket.disabled===true)return [];
       const period=bucket.window==='weekly'?'每週':bucket.window==='5h'?'5 小時':typeof bucket.displayName==='string'?bucket.displayName:'配額';
-      return [{id:`antigravity-group-${bucket.bucketId??`${index}-${bucketIndex}`}`,label:`${group.displayName} · ${period}`,group:group.displayName,usedPercent:Math.round((1-fraction)*10000)/100,resetsAt:iso(bucket.resetTime)}];
+      return [{id:`antigravity-group-${bucket.bucketId??`${index}-${bucketIndex}`}`,label:`${group.displayName} · ${period}`,group:group.displayName,usedPercent:Math.round((1-fraction)*10000)/100,resetsAt:iso(bucket.resetTime),...(typeof bucket.bucketId==='string'?/^gemini(?:-|$)/i.test(bucket.bucketId):/^gemini\b/i.test(group.displayName))?{}:{scoped:true}}];
     });
   });
   if(!windows.length)throw new ProviderError('schema','Antigravity 尚未提供完整群組配額');

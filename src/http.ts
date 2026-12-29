@@ -1,9 +1,10 @@
 import { ProviderError } from './model';
+const DAY = 86_400_000; // A wrong header must not stop polling for longer.
 export function retryDelay(header: string | null, now = Date.now()) {
   if (!header) return 60_000;
   const seconds = Number(header);
   const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - now;
-  return Number.isFinite(delay) ? Math.max(60_000, delay) : 60_000;
+  return Number.isFinite(delay) ? Math.min(DAY, Math.max(60_000, delay)) : 60_000;
 }
 export async function jsonRequest(url: string, headers: Record<string, string>, fetcher = fetch): Promise<any> {
   let response: Response;

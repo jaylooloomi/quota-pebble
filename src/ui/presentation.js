@@ -29,9 +29,26 @@
     const supported=['zh-TW','en','ja','ko'].includes(locale)?locale:'zh-TW';
     return new Intl.DateTimeFormat(supported,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',...(timeZone?{timeZone}:{})}).format(value);
   }
-  function weeklyWindow(windows){
-    const weekly=windows.filter(w=>/weekly|seven_day|每週|每周|7\s*天/i.test(`${w.id} ${w.label}`)&&Number.isFinite(w.usedPercent));
-    return weekly.find(w=>w.id==='seven_day')??[...weekly].sort((a,b)=>b.usedPercent-a.usedPercent)[0]??null;
+  // The display rules below follow Orca (MIT), so both apps show the same number.
+  // See THIRD_PARTY_NOTICES.md.
+  function clampUsed(value){return Number.isFinite(value)?Math.min(100,Math.max(0,value)):0;}
+  function displayPercent(usedPercent,remaining){
+    if(!Number.isFinite(usedPercent))return 0;
+    const used=Math.round(clampUsed(usedPercent)); // Round first, so 20.5 used is 79 left, not 80.
+    return remaining?100-used:used;
+  }
+  function tone(w){const used=clampUsed(w.usedPercent);return used>=90?'danger':used>=80?'warning':'';}
+  function hasReset(w,now){const at=Date.parse(w.resetsAt);return Number.isFinite(at)&&at<=now;}
+  // A window that has reset is unused until the next reading says otherwise.
+  function afterReset(windows,now=Date.now()){return windows.map(w=>hasReset(w,now)&&w.usedPercent>0?{...w,usedPercent:0}:w);}
+  // The most used main window, because that is the one that stops work first.
+  function headlineWindow(windows,now=Date.now()){
+    const known=windows.filter(w=>Number.isFinite(w.usedPercent)),main=known.filter(w=>!w.scoped);
+    return (main.length?main:known).reduce((best,w)=>{
+      if(!best)return w;
+      const more=clampUsed(w.usedPercent)-clampUsed(best.usedPercent);
+      return more>0||more===0&&hasReset(best,now)&&!hasReset(w,now)?w:best;
+    },null);
   }
   function paceWindow(windows,selected){
     const exact=windows.find(w=>w.id===selected);if(exact)return exact;
@@ -50,6 +67,6 @@
     const allowance=Math.min(available,available/periods);
     return {remaining,reserve,configured,available,used:window.usedPercent,hours,unit,periods,allowance};
   }
-  const api={groupWindows,shortWindow,windowLabel,resetDate,weeklyWindow,paceWindow,pacing};
+  const api={groupWindows,shortWindow,windowLabel,resetDate,displayPercent,tone,afterReset,headlineWindow,paceWindow,pacing};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.QuotaPresentation=api;
 })(globalThis);
