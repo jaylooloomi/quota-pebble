@@ -155,7 +155,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal(await page.locator('#notch .peek').evaluate(n=>n.matches(':hover')&&getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
  await move(390,30);await page.waitForTimeout(450);assert.equal(await away(),0);
  await move(390,200);await page.waitForTimeout(420);assert.equal(await away(),1);assert.equal((await hits()).at(-1),false);
- const expand=async()=>{await move(390,4);await page.waitForSelector('#notch:not(.away)');await page.locator('#notch .peek').click();await page.waitForSelector('#notch.wide');};
+ const expand=async()=>{
+   // The away class is set before the previous panel has finished folding.
+   await page.waitForFunction(()=>!document.querySelector('#notch').getAnimations().length);
+   await move(390,4);await page.waitForSelector('#notch:not(.away)');
+   await page.waitForFunction(()=>!document.querySelector('#notch').getAnimations().length);
+   await page.locator('#notch .peek').click();await page.waitForSelector('#notch.wide');
+ };
  await push({liveCoverage:true,inferred:true,counts:{waiting:1,running:3},rows:[]});await page.waitForTimeout(400);
  assert.deepEqual(await orange(),[true,true]);await shot('hidden-waiting');
  // Opening the notch starts on the quota page.
