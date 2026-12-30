@@ -24,6 +24,7 @@ test('model names and quota reset boundaries are preserved in compact presentati
   assert.equal(shortWindow('1.5 小時'),'1.5h');
   assert.equal(shortWindow('30 天'),'30d');
   assert.equal(windowLabel('Gemini 4 Argon'),'4 Argon');
+  assert.equal(windowLabel('gemini-2.5-flash'),'2.5-flash');
   assert.equal(windowLabel('每週'),'每週');
   assert.deepEqual(groupWindows([]),[]);
   const rows=[{id:'a',label:'Gemini Argon (High)',usedPercent:10,resetsAt:'2026-11-01'},

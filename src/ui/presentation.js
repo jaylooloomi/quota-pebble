@@ -20,7 +20,7 @@
     return label;
   }
   function windowLabel(label){
-    if(/gemini/i.test(label))return label.replace(/^gemini\s*/i,'');
+    if(/gemini/i.test(label))return label.replace(/^gemini[\s-]+/i,'');
     return label;
   }
   function resetDate(date,locale='zh-TW',timeZone){
@@ -53,8 +53,10 @@
   function paceWindow(windows,selected){
     const exact=windows.find(w=>w.id===selected);if(exact)return exact;
     const all=windows.find(w=>w.id==='seven_day');if(all)return all;
-    const weekly=windows.filter(w=>/weekly|seven_day|每週|7\s*天/i.test(`${w.id} ${w.label}`));
-    return [...(weekly.length?weekly:windows)].sort((a,b)=>b.usedPercent-a.usedPercent)[0]??null;
+    const main=windows.filter(w=>!w.scoped);
+    const candidates=main.length?main:windows;
+    const weekly=candidates.filter(w=>/weekly|seven_day|每週|7\s*天/i.test(`${w.id} ${w.label}`));
+    return [...(weekly.length?weekly:candidates)].sort((a,b)=>b.usedPercent-a.usedPercent)[0]??null;
   }
   function pacing(window,reservePercent=10,now=Date.now()){
     if(!window||!Number.isFinite(window.usedPercent)||window.usedPercent<0||window.usedPercent>100)return null;
