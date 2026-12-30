@@ -367,12 +367,29 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await cdp.send('Emulation.clearDeviceMetricsOverride');await push({liveCoverage:false});await show({locale:'en'});await page.waitForTimeout(400);
  // Re-enter while the width transition is still running, before the ordinary settled cycles.
  await expand();await page.waitForTimeout(450);
+ // Observe both class changes in the renderer. Playwright round trips can outlast
+ // the 360 ms transition on a busy host, even when the pointer arrived in time.
+ await page.evaluate(()=>{
+   const notch=document.getElementById('notch');
+   window.reentry=null;
+   let folded=false;
+   const observer=new MutationObserver(()=>{
+     if(notch.classList.contains('away')){
+       if(!folded){
+         folded=true;
+         window.dispatchEvent(new MouseEvent('mousemove',{clientX:390,clientY:4}));
+       }
+     }else if(folded){
+       observer.disconnect();
+       window.reentry=notch.getAnimations().some(a=>a.transitionProperty==='width');
+       notch.querySelector('.peek').click();
+     }
+   });
+   observer.observe(notch,{attributes:true,attributeFilter:['class']});
+ });
  await page.locator('#notch .fold').click();
- await page.waitForSelector('#notch.away',{state:'attached'});
- await move(390,4);
- await page.waitForFunction(()=>!document.getElementById('notch').classList.contains('away'));
- assert.ok(await page.evaluate(()=>document.getElementById('notch').getAnimations().some(a=>a.transitionProperty==='width')));
- await page.evaluate(()=>document.querySelector('#notch .peek').click());
+ await page.waitForFunction(()=>window.reentry!==null);
+ assert.equal(await page.evaluate(()=>window.reentry),true,'re-entry during width transition');
  assert.equal(await wide(),1);assert.equal(await board.isVisible(),true);
  for(let i=0;i<30;i++){
    await page.mouse.move(2,312);await page.waitForFunction(()=>document.getElementById('notch').classList.contains('away'),null,{timeout:1000});
