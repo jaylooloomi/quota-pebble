@@ -93,3 +93,13 @@ test('the choice for the account of the app is kept, and connecting respects it'
   first.beginSwitch();first.identity='old@example.test';await first.read();assert.equal(saved,1);
   const next=new Antigravity(...app({value:'new@example.test'}),usage);next.preferApp=true;await next.read();await next.connect();assert.equal(usage.asked,0);
 });
+
+test('a hanging agy settles even when termination fails and no exit arrives',async t=>{
+  const {PassThrough}=require('node:stream'),{EventEmitter}=require('node:events');
+  const spawn=t.mock.method(require('node:child_process'),'spawn',()=>Object.assign(new EventEmitter(),{
+    stdout:new PassThrough(),stderr:new PassThrough(),kill(){throw Error('denied');}
+  }));
+  const source=agy('hang',5);
+  for(let i=0;i<2;i++)await assert.rejects(source.read(),{code:'network'});
+  assert.equal(spawn.mock.callCount(),2);
+});

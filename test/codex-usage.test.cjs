@@ -38,6 +38,14 @@ function setup({rpc={},auth,config,respond}={}){
 }
 const offline=()=>new ProviderError('network','offline'),account={account:{type:'chatgpt',email:'person@example.test',planType:'pro'}};
 const limits={rateLimits:{limitId:'codex',primary:{usedPercent:20,windowDurationMins:300,resetsAt:1800000000},secondary:{usedPercent:61,windowDurationMins:10080,resetsAt:1800500000}}};
+test('an immediate app-server exit reaches the direct fallback',async()=>{
+  const {CodexRpc}=require('../dist/rpc');
+  const {usage,calls}=setup();
+  const rpc=new CodexRpc(()=>({file:process.execPath,args:['-e','process.exit(0)']}));
+  usage.rpc=rpc;
+  try{assert.equal((await usage.read()).via,'ChatGPT · Codex usage API');assert.equal(calls.length,1);}
+  finally{rpc.close();}
+});
 test('a working app-server is the only source',async()=>{
   const {usage,calls}=setup({rpc:{'account/read':account,'account/rateLimits/read':limits}});
   assert.deepEqual((await usage.read()).windows.map(w=>w.usedPercent),[20,61]);assert.equal(calls.length,0);
@@ -45,7 +53,7 @@ test('a working app-server is the only source',async()=>{
 test('after a connection failure the official usage address gives the very same reading',async()=>{
   const direct=await setup({rpc:{'account/read':account,'account/rateLimits/read':limits}}).usage.read();
   const {usage,calls,access}=setup({rpc:{'account/read':account,'account/rateLimits/read':offline()}});
-  assert.deepEqual(await usage.read(),direct);
+  assert.deepEqual(await usage.read(),{...direct,via:'ChatGPT · Codex usage API'});
   assert.equal(calls[0].url,'https://chatgpt.com/backend-api/wham/usage');assert.equal(calls[0].init.redirect,'error');
   assert.equal(calls[0].init.headers.Authorization,'Bearer '+access);assert.equal(calls[0].init.headers['ChatGPT-Account-Id'],'acc');
   assert.doesNotMatch(JSON.stringify(calls[0].init.headers),/orca/i,'never pretends to be another app');

@@ -42,7 +42,7 @@ export class CodexRpc {
     rl?.on('line',receive);
     child.stderr.resume(); // Drain diagnostics without persisting credentials or raw provider output.
     child.stdin.on('error', () => this.disconnected(child)); // A rejected proxy may close before initialize is written (EPIPE).
-    child.on('error', () => this.disconnected(child));
+    child.on('error', (error:NodeJS.ErrnoException) => error.code==='ENOENT' ? this.disconnected(child,'missing_cli','找不到可使用的 Codex CLI') : this.disconnected(child));
     child.on('exit', () => { rl?.close(); this.disconnected(child); });
     try {
       if(this.transport==='proxy'){
@@ -61,7 +61,7 @@ export class CodexRpc {
     } catch (e) { child.kill(); throw e; }
   }
   private stop(code: 'missing_cli' | 'network', message: string) { const child = this.child; child?.kill(); if (child) this.disconnected(child, code, message); }
-  private disconnected(child: ChildProcessWithoutNullStreams, code: 'missing_cli' | 'network' = 'missing_cli', message = 'Codex CLI 未安裝或已關閉，請安裝官方 Codex CLI') {
+  private disconnected(child: ChildProcessWithoutNullStreams, code: 'missing_cli' | 'network' = 'network', message = 'Codex app-server 已關閉，稍後會自動重試') {
     if (this.child !== child) return;
     this.child = null;
     const ws=this.websocket;this.websocket=null;ws?.terminate();
@@ -82,7 +82,7 @@ export class CodexRpc {
       }, timeout);
       this.pending.set(id, { resolve, reject, timer });
       const child = this.child;
-      if (!child || child.stdin.destroyed) { clearTimeout(timer); this.pending.delete(id); reject(new ProviderError('missing_cli', '找不到可使用的 Codex CLI')); return; }
+      if (!child || child.stdin.destroyed) { clearTimeout(timer); this.pending.delete(id); reject(new ProviderError('network', 'Codex app-server 已關閉')); return; }
       this.write({ id, method, ...(params === undefined ? {} : { params }) }, err => {
         if (err) { clearTimeout(timer); this.pending.delete(id); reject(new ProviderError('network', 'Codex 連線中斷')); }
       });
