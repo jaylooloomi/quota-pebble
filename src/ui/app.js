@@ -454,7 +454,7 @@ function render(next){
   requestAnimationFrame(()=>{
     if(state.expanded&&!settingsOpen&&!quotaDetailsOpen&&!activeDetail&&!paceDetailsProvider){
       for(const id of ids){
-        const card=cardNodes[id];if(card.hidden)continue;
+        const card=cardNodes[id];if(card.hidden||!card.getClientRects().length)continue;
         if(card.classList.contains('trend-expanded'))continue;
         if(currentView==='quota'){
           card.style.minHeight='';
@@ -474,7 +474,7 @@ function render(next){
     const content=(settingsOpen?$('settings'):quotaDetailsOpen?$('quota-details'):currentView==='tasks'?$('task-panel'):currentView==='messages'?$('messages-panel'):$('cards')).getBoundingClientRect().height+document.querySelector('.context-line').getBoundingClientRect().height+(!settingsOpen&&!quotaDetailsOpen?$('add-account-area').getBoundingClientRect().height:0);
     const chrome=document.querySelector('.panel-header').getBoundingClientRect().height+document.querySelector('footer').getBoundingClientRect().height+18;
     const height=Math.max(480,Math.ceil(content+chrome+(settingsOpen?24:12)));
-    if(!window.UsageTrends.active&&!settingsOpen&&!quotaDetailsOpen&&!activeDetail&&!paceDetailsProvider&&currentView==='quota')quotaPanelHeight=height;
+    if(!window.UsageTrends.active&&!settingsOpen&&!quotaDetailsOpen&&!activeDetail&&!paceDetailsProvider&&currentView==='quota'&&!document.body.classList.contains('notched'))quotaPanelHeight=height;
     api.panelHeight(currentView!=='tasks'&&currentView!=='messages'&&!window.UsageTrends.active&&!settingsOpen&&!quotaDetailsOpen&&!activeDetail&&!paceDetailsProvider?quotaPanelHeight:height);
   });
 }

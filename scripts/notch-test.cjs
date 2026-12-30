@@ -88,7 +88,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.evaluate(({ipcMain})=>{global.notchHits=[];ipcMain.removeHandler('notch-hit');ipcMain.handle('notch-hit',(_,v)=>{global.notchHits.push(v);});});
  // Work in progress is counted on the compact notch; a waiting task turns it orange.
  const push=tasks=>app.evaluate(({BrowserWindow},tasks)=>{global.testTasks=tasks;const win=BrowserWindow.getAllWindows()[0];
-   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&value.tasks||global.testTasks?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders}}:value);}
+   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&value.tasks||global.testTasks?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders},auth:{...value.auth,...global.testAuth}}:value);}
  },tasks).then(()=>page.evaluate(()=>window.quota.settings({remaining:true})));
  const chips=()=>page.locator('#notch .peek .task').allTextContents();
  const orange=()=>page.locator('#notch').evaluate(n=>[n.classList.contains('waiting'),getComputedStyle(n,'::after').backgroundImage.includes('255, 159, 67')]);
@@ -242,9 +242,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    for(const locale of ['en','ja','ko','zh-TW']){
      await show({locale});const f=await fits();
      assert.deepEqual([f.over,f.bar<=2,f.rows,f.inside],[[],true,true,true],total+' '+locale);
-     assert.equal(await board.locator('.service').count(),Math.min(total,6));
+     assert.equal(await board.locator('.service').count(),total);
    }
-   if(total>6)assert.match(await board.locator('.service').last().textContent(),new RegExp('還有 '+(total-5)+' 個帳號'));
    if(total!==5)await shot('quota-'+total);
  }
  for(const id of added)await page.evaluate(id=>window.quota.removeAccount(id),id);
@@ -348,7 +347,32 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  // Typing keeps the notch open when the pointer leaves; without it the notch closes.
  await page.click('#notch .add');await page.waitForSelector('#account-label');
  if(await page.evaluate(()=>document.hasFocus())){await move(2,670);await page.waitForTimeout(500);assert.equal(await wide(),1,'typing keeps it open');}
+ // Tab on to the button beside it: the keyboard keeps it open as well.
+ if(await page.evaluate(()=>document.hasFocus())){await page.keyboard.press('Tab');await page.waitForTimeout(500);assert.equal(await wide(),1,'the keyboard keeps it open');}
  await page.click('#cancel-add-account');await move(390,60);await move(2,670);await page.waitForSelector('#notch.away',{state:'attached'});assert.equal(await wide(),0);
+ // A drag that leaves the notch does not close it before the button is released.
+ await expand();await page.click('#notch [data-mode=pacing]');await page.locator('#notch .window .link').first().click();
+ const slider=await page.locator('#notch #pace-details input[type=range]').boundingBox();
+ await page.mouse.move(slider.x+20,slider.y+slider.height/2);await page.mouse.down();await page.mouse.move(2,675,{steps:3});await page.waitForTimeout(500);
+ assert.equal(await wide(),1,'a drag keeps it open');await page.mouse.up();
+ await page.evaluate(()=>document.activeElement.blur());await page.waitForSelector('#notch.away',{state:'attached'});
+ await expand();await page.click('#notch [data-mode=remaining]');
+ // Weather opens over an account's details, and a task opens over the weather.
+ await tab('accounts').click();await page.locator('#notch .card.claude .connection-status').click();await page.locator('#notch .card.alone').waitFor();
+ await tab('weather').click();assert.equal(await tab('weather').getAttribute('aria-selected'),'true');
+ await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.send('task-focus','none'));
+ await page.waitForFunction(()=>document.getElementById('notch').dataset.page==='tasks');
+ // A sign-in that waits for a code is still there after folding.
+ await app.evaluate(()=>{global.testAuth={claude:{pending:true,phase:'code',message:'',canSubmitCode:true}};});await show({locale:'zh-TW'});
+ await page.evaluate(()=>{activeDetail='claude';settingsOpen=false;render(state);});
+ await page.click('#notch .fold');await page.waitForSelector('#notch.away',{state:'attached'});await expand();
+ assert.equal(await page.evaluate(()=>activeDetail),'claude','the sign-in in progress comes back');
+ await app.evaluate(()=>{global.testAuth=undefined;});await show({locale:'zh-TW'});await page.evaluate(()=>{activeDetail=null;render(state);});await tab('quota').click();
+ // The floating island measures itself again after the notch is turned off.
+ await page.locator('#notch .service[data-provider=claude] .trend').click();await page.locator('#notch .card.alone .trend-chart').waitFor();
+ await show({notch:false});await page.evaluate(()=>{setView('accounts');return window.quota.expand(true);});await page.waitForTimeout(300);
+ assert.deepEqual(await page.evaluate(()=>[document.getElementById('island').parentElement===document.body,UsageTrends.active,[...document.querySelectorAll('#cards .card:not([hidden])')].every(c=>parseFloat(c.style.minHeight)>=90&&c.offsetHeight>=90&&!c.style.getPropertyValue('--trend-base'))]),[true,null,true]);
+ await page.evaluate(()=>window.quota.expand(false));await show({notch:true});await page.waitForSelector('#notch.away',{state:'attached'});
  // A service without numbers leads to its account, where it can be reconnected.
  await show({enabled:{claude:false}});await expand();await board.locator('.fix').click();await page.waitForSelector('#notch .account-actions');
  await show({enabled:{claude:true}});const before=(await hits()).length;

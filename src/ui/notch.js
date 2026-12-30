@@ -169,8 +169,10 @@
  const detail=()=>activeDetail||paceDetailsProvider||UsageTrends.active;
  function setPage(value){
    weather=value==='weather';UsageTrends.close();
-   if(weather){settingsOpen=false;footerPopover=null;render(state);}else setView(value);
+   if(weather){settingsOpen=quotaDetailsOpen=false;activeDetail=paceDetailsProvider=footerPopover=null;render(state);}else setView(value);
  }
+ // Runs before the panel's own listener, so a task never opens behind the weather.
+ api.onTaskFocus(()=>{weather=false;});
  function back(){
    UsageTrends.close();activeDetail=paceDetailsProvider=null;quotaDetailsOpen=false;render(state);
  }
@@ -184,7 +186,7 @@
    const chosen=weather?'weather':settingsOpen?'':currentView;
    pages.forEach((b,i)=>{const on=b.dataset.page===chosen;b.setAttribute('aria-selected',String(on));b.tabIndex=on||!chosen&&!i?0:-1;});
    root.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',document.getElementById('mode-'+b.dataset.mode).getAttribute('aria-pressed')));
-   if(next!==page){page=root.dataset.page=next;form.hidden=true;q('.host').scrollTop=0;if(page==='weather'&&Date.now()-last>600000)load();}
+   if(next!==page){page=root.dataset.page=next;form.hidden=true;document.querySelector('.panel-body').scrollTop=0;if(page==='weather'&&Date.now()-last>600000)load();}
    fit();
  }
  // As tall as the page needs, as far as the window allows.
@@ -228,10 +230,9 @@
    const key=JSON.stringify([items,locale]);
    if(key===shownServices)return;
    shownServices=key;
-   // Six rows fit. With more services the last row says how many are left.
-   const rows=items.length>6?items.slice(0,5):items;
-   q('.quota-board').classList.toggle('tight',items.length>4);
-   q('.quota-board').replaceChildren(...rows.map(item=>{
+   // The board grows with the number of services.
+   q('.quota-board').classList.toggle('tight',items.length>4);q('.quota-board').style.setProperty('--rows',items.length);
+   q('.quota-board').replaceChildren(...items.map(item=>{
      const card=document.createElement('article'),head=node(card,'header',''),logo=document.createElement('img');
      card.className='service'+(item.ok?'':' dim');card.dataset.provider=item.id;card.title=item.title;
      const grip=node(card,'button','⠿');grip.className='grip';grip.title=translate('拖曳調整卡片順序');grip.setAttribute('aria-label',item.name+' · '+grip.title);enableReorder(grip,item.id,card);
@@ -263,10 +264,6 @@
      }
      return card;
    }));
-   if(rows.length<items.length){
-     const rest=node(q('.quota-board'),'div','');rest.className='service';
-     node(rest,'span',say.rest(items.length-rows.length)).className='rest';fixButton(rest,say.all,'accounts');
-   }
    if(!items.length){
      const empty=node(q('.quota-board'),'div','');empty.className='service none';
      node(empty,'p',translate('所有服務已隱藏，請到設定開啟顯示。'));fixButton(empty,say.fix,'settings');
@@ -313,10 +310,16 @@
  // Opening and closing show at once; `wanted` waits for the main process to agree.
  let wanted;
  function ask(value){if(open!==value){wanted=value;change(value);api.expand(value);}}
- // Never close under a text being typed or an open list. Those leave the notch on purpose.
- const typing=()=>document.hasFocus()&&root.contains(document.activeElement)&&document.activeElement.matches('input:not([type=checkbox]):not([type=range]),select');
- const leave=()=>{if(active&&!near&&shown&&!typing()){clearTimeout(timer);timer=setTimeout(rest,320);}};
- root.addEventListener('change',e=>{if(e.target.matches('select'))e.target.blur();});
+ // Never close under a text being typed, an open list, the keyboard or a drag.
+ let pressing=false;
+ const using=()=>pressing||document.hasFocus()&&root.contains(document.activeElement)&&document.activeElement.matches('input:not([type=checkbox]):not([type=range]),select,:focus-visible');
+ const leave=()=>{if(active&&!near&&shown&&!using()){clearTimeout(timer);timer=setTimeout(rest,320);}};
+ root.addEventListener('change',e=>{if(e.target.matches('select:not(:focus-visible)'))e.target.blur();});
+ const release=()=>{if(pressing){pressing=false;take();leave();}};
+ // A scroll bar never reports its release, so it does not count as a press.
+ root.addEventListener('pointerdown',e=>{pressing=e.offsetX<=e.target.clientWidth||!e.target.clientWidth;});
+ for(const type of ['pointerup','pointercancel','dragend','blur'])window.addEventListener(type,release);
+ window.addEventListener('mousemove',e=>{if(!e.buttons)release();});
  root.addEventListener('focusout',()=>setTimeout(leave));window.addEventListener('blur',leave);
  function pointer(inside){
    if(!active||inside===near)return;
@@ -326,7 +329,7 @@
  }
  // Only the visible notch may receive clicks; while hidden they belong to the window below.
  function take(){
-   const value=active&&shown&&near;
+   const value=active&&shown&&(near||pressing);
    if(value!==hit){hit=value;api.notchHit(hit);}
  }
  function present(value){
@@ -344,7 +347,11 @@
  window.addEventListener('mousemove',e=>track(e.clientX,e.clientY));
  document.documentElement.addEventListener('mouseleave',()=>pointer(false));
  sheet.inert=true;
- q('.peek').onclick=()=>{setPage('quota');ask(true);};
+ q('.peek').onclick=()=>{
+   // A sign-in that waits for the user comes back as it was.
+   if(activeDetail&&state.auth[activeDetail]?.pending){weather=settingsOpen=false;render(state);}else setPage('quota');
+   ask(true);
+ };
  q('.fold').onclick=()=>{near=false;clearTimeout(timer);rest();};
  toggle.onchange=()=>api.settings({notch:toggle.checked});
  setInterval(()=>{if(active&&open&&weather&&Date.now()-last>=900000)load();},60000);
@@ -363,7 +370,10 @@
    }
    const show=!!enabled;
    if(show!==active){
-     active=show;root.hidden=!active;document.body.classList.toggle('notched',active);
+     // Sizes measured in one place do not hold in the other.
+     UsageTrends.close();
+     for(const [id,card] of Object.entries(cardNodes)){delete quotaCardHeights[id];card.style.minHeight='';card.style.removeProperty('--trend-base');card.classList.remove('trend-expanded');}
+     pressing=false;active=show;root.hidden=!active;document.body.classList.toggle('notched',active);
      if(active)q('.host').append(island);else home.prepend(island);
      clearTimeout(timer);near=false;hit=wanted=undefined;weather=false;change(false);present(active);
      if(active){draw();timer=setTimeout(rest,2000);} // Show where it lives, then get out of the way.

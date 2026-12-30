@@ -68,7 +68,7 @@
 #notch button:not(:where(#island *)):focus-visible {outline:2px solid #97ccff;outline-offset:1px}
 #notch .trend svg {fill:none;stroke:currentColor;stroke-width:1.7;width:17px;height:17px}
 /* One row per service, sharing the height, so nothing ever needs to scroll. */
-#notch .quota-board {flex:none;height:248px;display:grid;grid-auto-rows:minmax(0,1fr);overflow:hidden;background:#151619;border:1px solid #2b2d33;border-radius:17px}
+#notch .quota-board {flex:0 1 auto;height:max(248px,var(--rows)*41px);display:grid;grid-auto-rows:minmax(40px,1fr);overflow:hidden auto;background:#151619;border:1px solid #2b2d33;border-radius:17px}
 #notch .service {position:relative;min-width:0;display:grid;grid-template-columns:198px minmax(0,1fr) 62px;column-gap:14px;align-items:center;padding:0 12px 0 26px}
 #notch .service+.service {border-top:1px solid #26282e}
 #notch .service.reordering {opacity:.45}
@@ -109,8 +109,6 @@
 #notch .tight :is(.window small,.state,.window .link) {display:none}
 #notch .service .fix {grid-column:1/-1;justify-self:start;padding:5px 14px;font-size:11.5px;line-height:16px;background:#2b2e36}
 #notch .service .fix:hover {background:#3a3f4b}
-#notch .service .rest+.fix {grid-column:2}
-#notch .service .rest {grid-column:1;font-size:11.5px;color:#a9b3c6}
 #notch .service.none {grid-template-columns:auto;place-content:center;justify-items:center;row-gap:12px}
 #notch .service.none>* {grid-column:1;justify-self:center}
 #notch .service.dim .window {opacity:.55}
@@ -148,6 +146,7 @@
  background:linear-gradient(180deg,#2b2721,#1c1b1b) padding-box,linear-gradient(135deg,#ffe9bd,#c08b3a66 42%,#8a642c55 62%,#ffcf7a) border-box;
  box-shadow:0 2px 8px #0007,0 0 10px #ffbf451f,inset 0 1px #ffffff12}
 
+#notch[data-page=overview] .host {flex:none}
 /* The panel inside the notch: its own functions, laid out wide and without its old frame. */
 #notch .host {min-height:0;display:flex;flex-direction:column;font-weight:400}
 #notch #island {display:flex;flex-direction:column;min-height:0;border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
