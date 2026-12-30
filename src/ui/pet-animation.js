@@ -14,13 +14,15 @@
   }
   function alignTile(tile){const pixels=tile.getContext('2d').getImageData(0,0,144,144).data;let left=144,right=0,bottom=0;for(let y=0;y<144;y++)for(let x=0;x<144;x++)if(pixels[(y*144+x)*4+3]>8){left=Math.min(left,x);right=Math.max(right,x);bottom=Math.max(bottom,y);}const aligned=document.createElement('canvas');aligned.width=144;aligned.height=144;aligned.getContext('2d').drawImage(tile,Math.round(72-(left+right)/2),133-bottom);return aligned;}
   const cache=new Map();
-  function loadBase(style){
-    if(cache.has(style))return cache.get(style);
+  function loadBase(style,onlyRole){
+    const key=onlyRole?style+":"+onlyRole:style;
+    if(cache.has(key))return cache.get(key);
     const job=new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>{
       try{
         const source=document.createElement('canvas');source.width=image.width;source.height=image.height;const src=source.getContext('2d',{willReadFrequently:true});src.drawImage(image,0,0);
         const pixels=src.getImageData(0,0,image.width,image.height).data,cell=image.width/6,groups={};
         for(const [provider,index] of [['claude',0],['codex',1],['gemini',2]]){
+          if(onlyRole&&provider!==onlyRole)continue;
           const count=provider==='gemini'&&style!=='walk'?6:12,boxes=[];
           for(let frame=0;frame<count;frame++){
             const row=index*2+Math.floor(frame/6),[top,bottom]=rows[style][row],left=Math.round(frame%6*cell),right=Math.round((frame%6+1)*cell);
@@ -34,7 +36,7 @@
         }
         resolve(groups);
       }catch(e){reject(e);}
-    };image.onerror=reject;image.src=`pets/space-${style}.png`;});cache.set(style,job);return job;
+    };image.onerror=reject;image.src=`pets/space-${style}.png`;});cache.set(key,job);return job;
   }
   const sheetCache=new Map();
   function sheet(file,rowCount,firstRow=0,count=12,columns=6){
@@ -58,5 +60,26 @@
   let sad;
   function loadSad(){return sad??=Promise.all(['claude','codex','gemini','octopus'].map((role,i)=>sheet('space-sad-motion.png',4,i,6).then(frames=>[role,frames]))).then(Object.fromEntries);}
   function sadPose(elapsed,reduced=false,pixel=false){const progress=reduced?.4:Math.max(0,Math.min(1,elapsed/4000)),phase=progress*5,frame=Math.floor(phase);return {frame,next:Math.min(5,frame+1),mix:pixel||reduced?0:phase-frame,emotion:progress<.32?'lower':progress<.68?'sigh':'recover'};}
-  const api={sample,load,cleanEdges,loadCare,loadRest,loadSad,loadRecharge,sadPose};if(typeof module==='object'&&module.exports)module.exports=api;else root.QuotaPetAnimation=api;
+  // Only prepare the action visible on the notch. The stage has its own full sets.
+  async function loadCatAction(mode){
+    switch(mode){
+      case 'sad':return {sad:{claude:await sheet('space-sad-motion.png',4,0,6)}};
+      case 'sleep':return {rest:{claude:await sheet('space-rescue.png',3,0,3,3)}};
+      case 'drink':return {care:{claude:await sheet('space-care.png',8,0,6)}};
+      case 'eat':return {care:{claude:[...Array(6),...await sheet('space-cat-eat.png',2,0,6,3)]}};
+      case 'recharge':return {recharge:{claude:await sheet('space-cat-recharge.png',2,0,6,3)}};
+      default:return {greetings:await loadBase('smooth','claude')};
+    }
+  }
+  // The frames for an action done on the spot. Any other mode is simply standing.
+  function still(sets,mode,role,age,reduced=false){
+    const step=(length,count,loop)=>{const phase=reduced?0:age%length/length*(loop?count:count-1),i=Math.floor(phase);return {frame:i,next:loop?(i+1)%count:Math.min(count-1,i+1),mix:phase-i};};
+    if(mode==='hello')return {frames:sets.greetings[role],sample:sample(role==='octopus'?'hello':'smooth',role,age,reduced)};
+    if(mode==='sad')return {frames:sets.sad[role],sample:sadPose(age,reduced)};
+    if(mode==='recharge')return {frames:sets.recharge[role],sample:step(3600,6,false)};
+    if(mode==='drink'||mode==='eat'){const s=step(2400,6,true),from=mode==='eat'?6:0;return {frames:sets.care[role],sample:{frame:from+s.frame,next:from+s.next,mix:s.mix}};}
+    if(mode==='sleep'){const s=role==='octopus'?step(3000,6,true):null;return {frames:sets.rest[role],sample:s?{frame:6+s.frame,next:6+s.next,mix:s.mix}:{frame:2,next:2,mix:0}};}
+    return {frames:sets.greetings[role],sample:{frame:0,next:0,mix:0}};
+  }
+  const api={sample,still,loadCatAction,load,cleanEdges,loadCare,loadRest,loadSad,loadRecharge,sadPose};if(typeof module==='object'&&module.exports)module.exports=api;else root.QuotaPetAnimation=api;
 })(globalThis);

@@ -6,7 +6,7 @@
  root.id='notch';root.setAttribute('data-localized-text','');root.hidden=true;
  root.innerHTML=`
  <svg class="rim" width="100%" height="100%"><path/></svg>
- <button class="peek"><img src="icons/quota-pebble.png" alt=""><time><span></span><span></span></time><b></b></button>
+ <button class="peek"><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="quotas"></span></button>
  <section class="forecast">
  <nav><strong></strong>
  <button data-view="quota"><svg><use href="#i-chart"/></svg></button>
@@ -124,6 +124,64 @@
  }
  // Checking every second keeps the minute right after sleep or a clock change.
  setInterval(tick,1000);
+ // The space cat stands here and plays its actions, but only while someone can see it.
+ const cat=q('.cat'),catCanvas=q('.cat canvas'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ const catLife=QuotaPetBehavior.create(Math.random,{standing:true});
+ const catActions=new Map();
+ let loadingCat=false,catFrame=0,catTime=0;
+ function drawCat(time){
+   catFrame=0;
+   if(!active||open||!shown||document.hidden)return;
+   const still=reduced.matches,action=catLife.step(still?0:(time-catTime)/1000);catTime=time;
+   const mode=still?'walk':action.mode;
+   if(!catActions.has(mode)){
+     loadingCat=true;
+     QuotaPetAnimation.loadCatAction(mode).then(sets=>{
+       catActions.set(mode,sets);
+       loadingCat=false;
+       wakeCat();
+     }).catch(()=>{loadingCat=false;});
+     return;
+   }
+   const {frames,sample}=QuotaPetAnimation.still(catActions.get(mode),mode,'claude',action.elapsed*1000,still);
+   const g=catCanvas.getContext('2d'),breath=still?1:1+Math.sin(time/500)*.012;
+   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,144,144);
+   g.setTransform(1,0,0,breath,0,134*(1-breath)); // Breathe from the feet up.
+   g.globalCompositeOperation='source-over';g.globalAlpha=1-sample.mix;g.drawImage(frames[sample.frame],0,0);
+   if(sample.mix){g.globalCompositeOperation='lighter';g.globalAlpha=sample.mix;g.drawImage(frames[sample.next],0,0);}
+   cat.dataset.action=still?'walk':action.mode;
+   if(!still)catFrame=requestAnimationFrame(drawCat);
+ }
+ function wakeCat(){
+   if(!active||open||!shown||document.hidden)return;
+   if(loadingCat)return;
+   if(!catFrame){catTime=performance.now();catFrame=requestAnimationFrame(drawCat);}
+ }
+ document.addEventListener('visibilitychange',wakeCat);reduced.addEventListener('change',wakeCat);
+ let shownQuotas='';
+ function quotas(state){
+   const names={claude:'Claude',codex:'Codex',gemini:state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'};
+   const items=[...document.querySelectorAll('.compact-provider:not([hidden])')].map(button=>{
+     const value=button.querySelector('.mini-value'),known=!value.classList.contains('unknown'),last=button.querySelector('.mini-window').textContent;
+     // After a failed update, keep the last reading but dim it.
+     const text=known?value.textContent:button.classList.contains('stale')&&last.endsWith('%')?last:'–';
+     const account=state.accounts?.find(a=>a.id===button.dataset.account);
+     const position=button.querySelector('#claude-account-count')?.textContent;
+     const service=names[button.dataset.provider]+(position?' '+position:'');
+     const label=account?service+' · '+account.label:service;
+     return {id:button.dataset.provider,label,text,known,status:QuotaI18n.translate(value.textContent,locale)};
+   });
+   const key=JSON.stringify([items,names.gemini,locale]);
+   if(key===shownQuotas)return;
+   shownQuotas=key;
+   q('.quotas').replaceChildren(...items.map(item=>{
+     const box=document.createElement('span'),logo=document.createElement('img');
+     box.className='quota'+(item.known?'':' dim');box.dataset.provider=item.id;
+     logo.src='icons/'+item.id+'.svg';logo.alt=item.label;box.append(logo);node(box,'b',item.text);
+     return box;
+   }));
+   q('.peek').title=items.map(item=>item.label+' · '+item.status).join('\n')||t[1];
+ }
  function draw(){
    const w=root.clientWidth,h=root.clientHeight-7,r=Math.min(26,h/3);
    rim.setAttribute('d',`M0 1 Q12 1 12 13 V${h-r} q0 ${r} ${r} ${r} H${w-12-r} q${r} 0 ${r} -${r} V13 Q${w-12} 1 ${w} 1 V-5 H0Z`);
@@ -132,7 +190,7 @@
  function change(value){
    clearTimeout(timer);
    if(open===value)return;
-   open=value;q('.peek').inert=open||!shown;root.classList.toggle('wide',open);q('.forecast').inert=!open;
+   open=value;q('.peek').inert=open||!shown;root.classList.toggle('wide',open);q('.forecast').inert=!open;wakeCat();
    if(!open){form.hidden=true;q('input').blur();}
    else if(Date.now()-last>600000)load();
  }
@@ -148,7 +206,8 @@
    if(value!==hit){hit=value;api.notchHit(hit);}
  }
  function present(value){
-   shown=value;root.classList.toggle('away',!shown);q('.peek').inert=open||!shown;take();
+   if(value&&!shown)catLife.next(); // Each look shows a different action.
+   shown=value;wakeCat();root.classList.toggle('away',!shown);q('.peek').inert=open||!shown;take();
  }
  function rest(){change(false);present(false);}
  function track(x,y){
@@ -171,7 +230,7 @@
  });
  toggle.onchange=()=>api.settings({notch:toggle.checked});
  setInterval(()=>{if(active&&open&&Date.now()-last>=900000)load();},60000);
- window.PebbleNotch={update(state){
+ window.PebbleNotch={refreshQuotas(state){if(active)quotas(state);},update(state){
    const enabled=state.notchSupported&&state.settings.notch;
    option.hidden=!state.notchSupported;toggle.checked=!!enabled;updateDisplays(state,!!enabled);
    if(locale!==state.settings.locale||!t){
@@ -188,9 +247,7 @@
    }
    if(active){
      tick();
-     const meter=document.querySelector('.compact-provider:not([hidden]) .mini-value:not(.unknown)');
-     q('.peek b').textContent=meter?.textContent??'•••';
-     q('.peek').title=meter?.closest('button')?.dataset.provider??t[1];
+     quotas(state);
    }
  }};
 })();

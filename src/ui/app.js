@@ -24,7 +24,7 @@ let paceDetailsProvider=null;
 let quotaPanelHeight=480;
 let compactClaudeId='claude',compactClaudeHovered=false,compactClaudeFocused=false,compactClaudeNext=Date.now()+5000;
 function compactClaudeAccounts(){return ['claude',...(state?.settings.order??[]).filter(isExtra)].filter(id=>state?.providers[id]&&state.settings.visible?.[id]!==false);}
-function advanceCompactClaude(){const accounts=compactClaudeAccounts();if(accounts.length<2)return;compactClaudeId=accounts[(Math.max(0,accounts.indexOf(compactClaudeId))+1)%accounts.length];compactClaudeNext=Date.now()+5000;renderCompactClaude();}
+function advanceCompactClaude(){const accounts=compactClaudeAccounts();if(accounts.length<2)return;compactClaudeId=accounts[(Math.max(0,accounts.indexOf(compactClaudeId))+1)%accounts.length];compactClaudeNext=Date.now()+5000;renderCompactClaude();window.PebbleNotch.refreshQuotas(state);}
 function renderCompactClaude(){
   if(!state)return;
   const accounts=compactClaudeAccounts(),button=document.querySelector('.compact-provider.claude');

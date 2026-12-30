@@ -2,7 +2,7 @@
 .top-panel {padding-top:0}
 .top-panel #island {border-radius:0 0 24px 24px}
 #notch {
- position:fixed;top:0;left:50%;transform:translateX(-50%);width:298px;height:45px;
+ position:fixed;top:0;left:50%;transform:translateX(-50%);width:426px;height:45px;
  transition:width .36s cubic-bezier(.2,.85,.25,1),height .36s cubic-bezier(.2,.85,.25,1),transform .26s cubic-bezier(.2,.85,.25,1);
  color:#f6f8fc; font:600 12px Inter,"Segoe UI",sans-serif;
 }
@@ -12,18 +12,25 @@
 #notch::after {content:"";position:absolute;top:calc(100% + 12px);left:50%;width:190px;height:3px;transform:translateX(-50%);border-radius:0 0 3px 3px;opacity:0;pointer-events:none;
  background:linear-gradient(90deg,#97ccff00,#97ccff 22%,#d3f1ff 50%,#97ccff 78%,#97ccff00);filter:drop-shadow(0 0 3px #97ccff) drop-shadow(0 1px 6px #6fb6ff);transition:opacity .12s}
 #notch.away::after {opacity:1;transition:opacity .25s .18s}
-#notch.away .peek img {animation:none}
 #notch .rim {position:absolute;inset:0;overflow:visible;fill:#07080b;stroke:#d6faff;stroke-width:2;filter:drop-shadow(0 0 3px #97ccff);transition:filter .25s,stroke .25s}
 #notch.wide .rim {filter:drop-shadow(0 3px 4px #0005);stroke:#121316}
 #notch button {background:none;color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;border:0;border-radius:20px;font:inherit;padding:6px}
 #notch button:hover {background:#ffffff24}
-#notch .peek {position:absolute;inset:0 26px auto;width:calc(100% - 52px);height:36px;justify-content:space-between;transition:opacity .12s}
+#notch .peek {position:absolute;inset:0 26px auto;width:calc(100% - 52px);height:36px;justify-content:flex-start;gap:12px;transition:opacity .12s}
 #notch .peek:hover {background:none}
-#notch .peek img {height:26px;animation:floatPet 3s ease-in-out infinite}
-@keyframes floatPet {50%{transform:translateY(-2px) rotate(-7deg)}}
-#notch .peek time {position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:baseline;gap:8px;white-space:nowrap;font-size:11.5px;color:#a9b3c6}
+#notch .cat {position:relative;flex:none;width:34px;height:36px}
+#notch .cat canvas {position:absolute;left:-4px;bottom:-3px;width:42px;height:42px}
+#notch .cat::after {position:absolute;right:-6px;top:0;font-size:8px;letter-spacing:1px;animation:catNote 2.5s ease-in-out infinite}
+#notch .cat[data-action=sleep]::after {content:'z Z';color:#c9c6ff}
+#notch .cat[data-action=hello]::after {content:'✦';color:#ffd791}
+@keyframes catNote {0%,100%{transform:translateY(1px);opacity:.4}50%{transform:translateY(-2px);opacity:1}}
+#notch .peek time {display:flex;align-items:baseline;gap:8px;white-space:nowrap;font-size:11.5px;color:#a9b3c6}
 #notch .peek time span:last-child {font-size:14px;font-weight:700;color:#f6f8fc;font-variant-numeric:tabular-nums}
-#notch .peek b {color:#c4d5ff;font:800 13px monospace;letter-spacing:1px}
+#notch .quotas {display:flex;align-items:center;gap:11px;margin-left:auto}
+#notch .quota {display:flex;align-items:center;gap:4px}
+#notch .quota img {width:15px;height:15px}
+#notch .quota b {color:#dbe5ff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+#notch .quota.dim {opacity:.42}
 #notch.wide .peek {opacity:0;pointer-events:none}
 #notch .forecast {position:absolute;inset:0 25px 20px;opacity:0;pointer-events:none;transition:opacity .1s;overflow:hidden}
 #notch.wide .forecast {opacity:1;pointer-events:auto;transition:opacity .16s .15s}
@@ -49,7 +56,7 @@
 #notch form div {position:absolute;bottom:100%;left:0;background:#26272c;border-radius:14px;padding:6px}
 #notch form div:empty {display:none}
 #notch form div button {max-width:none;margin:3px}
-@media(prefers-reduced-motion:reduce){#notch .peek img{animation:none}#notch{transition:none}}
+@media(prefers-reduced-motion:reduce){#notch .cat::after{animation:none}#notch{transition:none}}
 @media(max-width:700px){#notch .weather-board{font-size:10px;padding:10px 0}#notch em{font-size:14px}#notch .places small{display:none}}
 
 #notch h2 span{color:#ffbf45}
