@@ -57,6 +57,30 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await show({visible:{codex:false},order:['gemini','claude','codex']});assert.deepEqual((await quotas()).map(q=>q[0]),['gemini','claude']);
  await show({visible:{codex:true},order:['claude','codex','gemini'],enabled:{claude:false}});assert.deepEqual((await quotas())[0].slice(2),['–',true]);
  await show({enabled:{claude:true},locale:'en'});
+ // Exercise the same rotation as the compact island with synthetic weekly readings.
+ const rotations=await page.evaluate(()=>{
+   const original=state,fixture=structuredClone(state),id='claude-account-demo';
+   fixture.accounts=[{id,label:'Studio'}];
+   fixture.settings.order.push(id);
+   fixture.settings.visible[id]=fixture.settings.enabled[id]=true;
+   fixture.providers[id]=structuredClone(fixture.providers.claude);
+   for(const key of ['claude',id]){
+     for(const w of fixture.providers[key].reading.windows)w.usedPercent=key===id?90:20;
+   }
+   const read=()=>[document.querySelector('#mini-claude').textContent,
+     document.querySelector('#notch .quota[data-provider=claude] b').textContent,
+     document.querySelector('#notch .peek').title.split('\n')[0]];
+   try{
+     render(fixture);
+     const first=read();
+     advanceCompactClaude();
+     const second=read();
+     advanceCompactClaude();
+     return [first,second,read()];
+   }finally{render(original);}
+ });
+ assert.deepEqual(rotations,[['80%','80%','Claude 1/2 · 80%'],['10%','10%','Claude 2/2 · Studio · 10%'],['80%','80%','Claude 1/2 · 80%']]);
+ console.log('Claude rotation',rotations);
  await page.evaluate(()=>{window.framesMs=[];let prev;function collect(now){if(prev)framesMs.push(now-prev);prev=now;if(framesMs.length<1200)requestAnimationFrame(collect);}requestAnimationFrame(collect);});
  const move=(x,y)=>page.evaluate(([x,y])=>window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y})),[x,y]);
  const away=()=>page.locator('#notch.away').count(),wide=()=>page.locator('#notch.wide').count();
@@ -91,16 +115,38 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const edge=()=>page.locator('#notch').evaluate(n=>{const s=getComputedStyle(n,'::after');return {top:n.getBoundingClientRect().bottom+parseFloat(s.top)-n.offsetHeight,height:parseFloat(s.height),opacity:+s.opacity};});
  await page.waitForTimeout(300);assert.deepEqual(await edge(),{top:0,height:3,opacity:1});await shot('hidden');
  // Passing below, beside or quickly through the top edge leaves it hidden and never takes the pointer.
- for(const [x,y] of [[390,30],[200,4],[390,4]])await move(x,y);
- await page.waitForTimeout(40);await move(390,60);await page.waitForTimeout(250);
+ // Keep the 40 ms crossing on the renderer clock, below the 90 ms dwell threshold.
+ await page.evaluate(async()=>{
+   const point=(x,y)=>window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y}));
+   point(390,30);point(200,4);point(390,4);
+   await new Promise(resolve=>setTimeout(resolve,40));
+   point(390,60);
+ });
+ await page.waitForTimeout(250);
  assert.equal(await away(),1);assert.ok(!(await hits()).includes(true));
  // Resting there shows the compact notch, but does not expand it.
  await move(390,4);await page.waitForSelector('#notch:not(.away)');await page.waitForTimeout(600);
  // The cat is drawn, moves, and keeps to its place.
+ // Sleep is a single pose. Showing the cat again selects a different action.
  await page.waitForSelector('#notch .cat[data-action]');
- const cat=()=>page.locator('#notch .cat canvas').evaluate(c=>({pixels:c.getContext('2d').getImageData(0,0,144,144).data.reduce((sum,v,i)=>(sum*31+v)%1e9,0),filled:c.getContext('2d').getImageData(0,0,144,144).data.some((v,i)=>i%4===3&&v>200),left:c.getBoundingClientRect().left}));
- const cat1=await cat();await page.waitForTimeout(400);const cat2=await cat();
- assert.ok(cat1.filled);assert.notEqual(cat1.pixels,cat2.pixels);assert.equal(cat1.left,cat2.left);
+ if(await page.locator('#notch .cat[data-action=sleep]').count()){
+   await move(390,200);await page.waitForSelector('#notch.away',{state:'attached'});
+   await move(390,4);await page.waitForSelector('#notch:not(.away) .cat[data-action]:not([data-action=sleep])');
+ }
+ const motion=await page.locator('#notch .cat canvas').evaluate(async canvas=>{
+   const ctx=canvas.getContext('2d'),draw=ctx.drawImage,frames=new Set(),left=canvas.getBoundingClientRect().left;
+   const action=canvas.parentElement.dataset.action;
+   // Count primary source tiles only. Breathing and blending cannot advance this count.
+   ctx.drawImage=function(tile,...args){
+     if(this.globalCompositeOperation==='source-over'&&canvas.parentElement.dataset.action===action)frames.add(tile);
+     return draw.call(this,tile,...args);
+   };
+   try{await new Promise(resolve=>setTimeout(resolve,900));}finally{delete ctx.drawImage;}
+   return {action,count:frames.size,stable:left===canvas.getBoundingClientRect().left,
+     filled:ctx.getImageData(0,0,144,144).data.some((v,i)=>i%4===3&&v>200)};
+ });
+ assert.ok(motion.count>1,'Expected distinct action frames: '+JSON.stringify(motion));
+ assert.ok(motion.filled&&motion.stable);
  assert.equal(await wide(),0);assert.equal((await edge()).opacity,0);assert.equal((await hits()).at(-1),true);await shot('peek');
  await page.locator('#notch .peek').hover();
  assert.equal(await page.locator('#notch .peek').evaluate(n=>n.matches(':hover')&&getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
