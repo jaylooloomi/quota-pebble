@@ -127,12 +127,23 @@
  // The space cat stands here and plays its actions, but only while someone can see it.
  const cat=q('.cat'),catCanvas=q('.cat canvas'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const catLife=QuotaPetBehavior.create(Math.random,{standing:true});
- let catSets,catFrame=0,catTime=0;
+ const catActions=new Map();
+ let loadingCat=false,catFrame=0,catTime=0;
  function drawCat(time){
    catFrame=0;
-   if(!catSets||!active||open||!shown||document.hidden)return;
+   if(!active||open||!shown||document.hidden)return;
    const still=reduced.matches,action=catLife.step(still?0:(time-catTime)/1000);catTime=time;
-   const {frames,sample}=QuotaPetAnimation.still(catSets,still?'walk':action.mode,'claude',action.elapsed*1000,still);
+   const mode=still?'walk':action.mode;
+   if(!catActions.has(mode)){
+     loadingCat=true;
+     QuotaPetAnimation.loadCatAction(mode).then(sets=>{
+       catActions.set(mode,sets);
+       loadingCat=false;
+       wakeCat();
+     }).catch(()=>{loadingCat=false;});
+     return;
+   }
+   const {frames,sample}=QuotaPetAnimation.still(catActions.get(mode),mode,'claude',action.elapsed*1000,still);
    const g=catCanvas.getContext('2d'),breath=still?1:1+Math.sin(time/500)*.012;
    g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,144,144);
    g.setTransform(1,0,0,breath,0,134*(1-breath)); // Breathe from the feet up.
@@ -143,7 +154,7 @@
  }
  function wakeCat(){
    if(!active||open||!shown||document.hidden)return;
-   if(!catSets){QuotaPetAnimation.loadStill().then(sets=>{const first=!catSets;catSets=sets;if(first)wakeCat();}).catch(()=>{});return;}
+   if(loadingCat)return;
    if(!catFrame){catTime=performance.now();catFrame=requestAnimationFrame(drawCat);}
  }
  document.addEventListener('visibilitychange',wakeCat);reduced.addEventListener('change',wakeCat);
@@ -154,7 +165,11 @@
      const value=button.querySelector('.mini-value'),known=!value.classList.contains('unknown'),last=button.querySelector('.mini-window').textContent;
      // After a failed update, keep the last reading but dim it.
      const text=known?value.textContent:button.classList.contains('stale')&&last.endsWith('%')?last:'–';
-     return {id:button.dataset.provider,text,known,status:QuotaI18n.translate(value.textContent,locale)};
+     const account=state.accounts?.find(a=>a.id===button.dataset.account);
+     const position=button.querySelector('#claude-account-count')?.textContent;
+     const service=names[button.dataset.provider]+(position?' '+position:'');
+     const label=account?service+' · '+account.label:service;
+     return {id:button.dataset.provider,label,text,known,status:QuotaI18n.translate(value.textContent,locale)};
    });
    const key=JSON.stringify([items,names.gemini,locale]);
    if(key===shownQuotas)return;
@@ -162,10 +177,10 @@
    q('.quotas').replaceChildren(...items.map(item=>{
      const box=document.createElement('span'),logo=document.createElement('img');
      box.className='quota'+(item.known?'':' dim');box.dataset.provider=item.id;
-     logo.src='icons/'+item.id+'.svg';logo.alt=names[item.id];box.append(logo);node(box,'b',item.text);
+     logo.src='icons/'+item.id+'.svg';logo.alt=item.label;box.append(logo);node(box,'b',item.text);
      return box;
    }));
-   q('.peek').title=items.map(item=>names[item.id]+' · '+item.status).join('\n')||t[1];
+   q('.peek').title=items.map(item=>item.label+' · '+item.status).join('\n')||t[1];
  }
  function draw(){
    const w=root.clientWidth,h=root.clientHeight-7,r=Math.min(26,h/3);
@@ -215,7 +230,7 @@
  });
  toggle.onchange=()=>api.settings({notch:toggle.checked});
  setInterval(()=>{if(active&&open&&Date.now()-last>=900000)load();},60000);
- window.PebbleNotch={update(state){
+ window.PebbleNotch={refreshQuotas(state){if(active)quotas(state);},update(state){
    const enabled=state.notchSupported&&state.settings.notch;
    option.hidden=!state.notchSupported;toggle.checked=!!enabled;updateDisplays(state,!!enabled);
    if(locale!==state.settings.locale||!t){
