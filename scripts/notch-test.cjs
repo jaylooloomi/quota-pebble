@@ -182,6 +182,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal(switchSizes.size,1,'the page switch keeps its size and place in every language: '+[...switchSizes]);
  assert.deepEqual(await page.locator('#notch nav .task').allTextContents(),['等待 1*','執行中 3*']);
  await shot('quota');
+ const narrow=await page.context().newCDPSession(page);
+ await narrow.send('Emulation.setDeviceMetricsOverride',{width:440,height:318,deviceScaleFactor:1,mobile:false});
+ await page.waitForTimeout(450);
+ for(const locale of ['zh-TW','en','ko','ja']){
+   await show({locale});
+   assert.equal(await page.evaluate(()=>innerWidth),440);
+   await page.screenshot({path:path.join(dir,'quota-440-'+locale+'.png')});
+   assert.deepEqual(await page.locator('#notch .mode,#notch .window>span,#notch .window small').evaluateAll(nodes=>
+     nodes.filter(n=>n.scrollWidth>n.clientWidth).map(n=>[n.textContent,n.scrollWidth,n.clientWidth])),[],locale);
+ }
+ const opusWindows=['five_hour','seven_day','seven_day_opus'].map((id,i)=>({
+   id,label:['本次工作階段','每週 · 所有模型','Opus · 每週'][i],usedPercent:[20,40,100][i],resetsAt:new Date(Date.now()+864e5).toISOString()
+ }));
+ await app.evaluate((_,windows)=>{global.testProviders={claude:{enabled:true,status:'ready',updatedAt:new Date().toISOString(),reading:{provider:'claude',windows}}};},opusWindows);
+ await show({locale:'zh-TW',paceWindows:{claude:'seven_day_opus'}});
+ const claudeRow=board.locator('.service[data-provider=claude]');
+ assert.match(await claudeRow.locator('.window').last().innerText(),/Opus.*\s+0%/);
+ assert.match(await claudeRow.locator('.advice').innerText(),/ 0%$/);
+ await page.screenshot({path:path.join(dir,'quota-440-opus.png')});
+ await app.evaluate(()=>{global.testProviders=undefined;});
+ await narrow.send('Emulation.clearDeviceMetricsOverride');await narrow.detach();await show({paceWindows:{claude:'seven_day'}});
  await show({enabled:{claude:false},visible:{codex:false}});
  assert.deepEqual((await cards()).map(c=>[c.id,c.values.length]),[['claude',0],['gemini',2]]);
  assert.equal(await board.locator('.service').first().locator('.note').textContent(),'已暫停');
