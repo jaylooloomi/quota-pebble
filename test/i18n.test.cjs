@@ -31,6 +31,12 @@ test('quota periods preserve model names and never become diagnostic messages',(
   assert.equal(translate('未知錯誤','en'),'Quota service unavailable. Check the connection or retry later.');
 });
 
+test('unnamed Claude weekly quotas translate the fallback model name',()=>{
+  const label='模型專屬 · 每週';
+  assert.deepEqual(['zh-TW','en','ja','ko'].map(locale=>translate(label,locale)),
+    [label,'Model-specific · Weekly','モデル別 · 毎週','모델별 · 주간']);
+});
+
 test('DOM localization restores originals across languages and translates accessibility attributes',()=>{
   const {localizeDocument}=require('../src/ui/i18n');
   const text={nodeValue:' 剩餘 ',parentElement:{closest:()=>false}};

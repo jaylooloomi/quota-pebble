@@ -174,7 +174,8 @@
     // Model names may contain "Code" or "Codex". Resolve quota periods before diagnostic fallbacks.
     const quota=text.match(/^(.* · )?(主要窗口|次要窗口|每週|(\d+(?:\.\d+)?) (分鐘|小時|天))$/);
     if(quota){
-      const [,prefix='',period,n,unit]=quota;
+      const [,rawPrefix='',period,n,unit]=quota;
+      const prefix=rawPrefix.split(' · ').map(part=>Object.hasOwn(dict,part)?dict[part]:part).join(' · ');
       if(!unit)return prefix+dict[period];
       const units={'分鐘':['minute','分','분'],'小時':['hour','時間','시간'],'天':['day','日','일']};
       return prefix+n+(locale==='en'?' ':'')+units[unit][index]+(locale==='en'&&Number(n)!==1?'s':'');

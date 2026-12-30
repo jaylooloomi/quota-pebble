@@ -217,9 +217,11 @@
   #notch #pace-details:not([hidden]) {display:block}
   #notch .settings {columns:1}
 }
-@media(max-width:760px){
+@media(max-width:783px){
   #notch .window small span:nth-child(2) {display:none}
-  #notch .quota-board.tight {grid-auto-rows:minmax(48px,1fr)}
+  /* Two 28px controls and their gap must fit even with eight services. */
+  #notch .quota-board.tight {height:calc(var(--rows)*61px)}
+  #notch .tight .window:not(.pace)>span {line-height:13px}
   #notch .window {row-gap:0;column-gap:5px;line-height:15px}
   #notch .window:not(.pace)>span {grid-column:1/-1;font-size:11px;white-space:normal;line-height:15px;text-wrap:balance}
   #notch .window:not(.pace) b {grid-column:2;grid-row:2;font-size:12px}
