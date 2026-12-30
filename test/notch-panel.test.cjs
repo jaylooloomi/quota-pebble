@@ -4,6 +4,10 @@ const w=(id,usedPercent,more)=>({id,label:id,usedPercent,resetsAt:null,...more})
 test('the quota page shows the same windows as the panel card, two at most',()=>{
   assert.deepEqual(ids(pickWindows('claude',[w('five_hour',10),w('seven_day',20),w('seven_day_opus',90)])),['five_hour','seven_day']);
   assert.deepEqual(ids(pickWindows('claude',[w('seven_day_opus',90),w('seven_day_sonnet',5)])),['seven_day_opus']);
+  // A model limit chosen for the suggestion takes the place of the less used main one.
+  const claude=[w('five_hour',10),w('seven_day',20),w('seven_day_opus',90)];
+  assert.deepEqual(ids(pickWindows('claude',claude,claude[2])),['seven_day','seven_day_opus']);
+  assert.deepEqual(ids(pickWindows('claude',claude,claude[1])),['five_hour','seven_day']);
   assert.deepEqual(ids(pickWindows('gemini',[w('a',10,{group:'Gemini Models'}),w('b',70,{group:'Gemini Models'}),w('c',40,{group:'Claude and GPT models'})])),['b','c']);
   assert.deepEqual(ids(pickWindows('codex',[w('a',1)])),['a']);
   // With more than two, keep the most used ones in their usual order.
