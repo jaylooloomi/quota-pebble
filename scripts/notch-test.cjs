@@ -326,9 +326,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  }
  await cdp.send('Emulation.clearDeviceMetricsOverride');await push({liveCoverage:false});await show({locale:'en'});await page.waitForTimeout(400);
  for(let i=0;i<30;i++){
-   await move(2,312);await page.waitForSelector('#notch.away',{state:'attached',timeout:1000});
+   await move(2,312);await page.waitForFunction(()=>document.getElementById('notch').classList.contains('away'),null,{timeout:1000});
    assert.equal(await wide(),0);
-   await move(390,10);await page.waitForSelector('#notch:not(.away)',{timeout:1000});
+   await move(390,10);await page.waitForFunction(()=>!document.getElementById('notch').classList.contains('away'),null,{timeout:1000});
    assert.equal(await wide(),0);
    await page.evaluate(()=>document.querySelector('#notch .peek').click());assert.equal(await wide(),1);
    assert.equal(await board.isVisible(),true); // Always opens on the quota page.
