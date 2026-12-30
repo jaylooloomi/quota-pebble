@@ -1,5 +1,6 @@
 import { ChildProcess, spawn } from 'node:child_process';
-import { existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AgyCommand, AgyUsage, checkAgyVersion, findAgy } from './agy-usage';
 import { parseAntigravitySummary } from './antigravity';
@@ -103,6 +104,10 @@ export class AgyAccount {
     try { return readdirSync(this.store).filter(name => /^antigravity-oauth-token(-unified)?(\.kept)?$/.test(name) && name.endsWith('.kept') === kept).map(name => path.join(this.store, name)); } catch { return []; }
   }
   private logins() { return this.files(false); }
+  // agy does not say whose quota it shows, so each sign-in counts as another account. That
+  // keeps the usage history of two accounts apart.
+  private get identityFile() { return path.join(this.home, 'sign-in-id'); }
+  private identity() { try { return readFileSync(this.identityFile, 'utf8') || undefined; } catch { return undefined; } }
   // agy does not sign in again while it has a login, so the old one steps aside until the new one is there.
   private setAside() { for (const file of this.logins()) renameSync(file, file + '.kept'); }
   private settle() {
@@ -115,7 +120,7 @@ export class AgyAccount {
     if (!this.command()) throw new ProviderError('missing_cli', '找不到 Antigravity 指令，請先安裝 agy');
     const reading = await this.usage.read(parseAntigravitySummary);
     if (!reading) throw new ProviderError('network', 'Antigravity 暫時沒有提供配額，稍後會自動重試');
-    return reading;
+    return { ...reading, identityKey: this.identity() };
   }
   async login(_id: ProviderId, open: Open, progress: (value: LoginProgress) => void = () => {}): Promise<void> {
     if (this.signingIn) throw new ProviderError('auth', '登入正在進行中');
@@ -132,6 +137,7 @@ export class AgyAccount {
           this.setAside();
           await this.signIn(command, open, progress);
           if (!this.logins().length) throw new ProviderError('auth', '登入未完成，請重試');
+          writeFileSync(this.identityFile, randomUUID(), { mode: 0o600 });
         } finally { this.settle(); }
       });
     } finally { this.signingIn = null; this.answered = null; }
@@ -139,12 +145,12 @@ export class AgyAccount {
   private signIn(command: AgyCommand, open: Open, progress: (value: LoginProgress) => void): Promise<void> {
     return new Promise((resolve, reject) => {
       const child = this.child = spawn(command.file, [...command.args, 'login', '--no-browser'], { cwd: this.home, env: command.env, windowsHide: true, stdio: 'pipe' });
+      let codeTimer: NodeJS.Timeout | undefined, forceTimer: NodeJS.Timeout | undefined;
       let ended: Error | null | undefined, link = '', output = '', line = '';
-      const finish = () => { clearTimeout(timer); clearTimeout(codeTimer); this.child = null; ended ? reject(ended) : resolve(); };
+      const finish = () => { clearTimeout(timer); clearTimeout(codeTimer); clearTimeout(forceTimer); this.child = null; ended ? reject(ended) : resolve(); };
       // Wait for agy to be gone, so that it cannot write a login afterwards.
-      const stop = (error: Error) => { if (ended !== undefined) return; ended = error; child.kill(); };
+      const stop = (error: Error) => { if (ended !== undefined) return; ended = error; child.kill(); forceTimer = setTimeout(() => child.kill('SIGKILL'), 2000); };
       const timer = setTimeout(() => stop(new ProviderError('auth', '登入逾時，請重試')), this.timeouts.login);
-      let codeTimer: NodeJS.Timeout | undefined;
       this.signingIn = stop;
       this.answered = () => { codeTimer = setTimeout(() => stop(new ProviderError('auth', '授權碼驗證逾時，請重新登入取得新授權碼。')), this.timeouts.code); };
       child.stdout.setEncoding('utf8').on('data', (text: string) => {
@@ -176,5 +182,6 @@ export class AgyAccount {
   cancelLogin(): void { this.signingIn?.(cancelled()); }
   // Not `agy logout`: it may also clear the login in the system's credential store.
   logout(): Promise<void> { return this.alone(async () => { for (const file of [...this.logins(), ...this.files(true)]) rmSync(file, { force: true }); }); }
-  async close(): Promise<void> { this.cancelLogin(); }
+  // Resolves once agy is gone, so that it cannot write into a folder that is being removed.
+  async close(): Promise<void> { this.cancelLogin(); await this.last; }
 }

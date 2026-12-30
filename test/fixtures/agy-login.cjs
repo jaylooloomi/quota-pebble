@@ -4,6 +4,7 @@ if(process.env.USERPROFILE!==process.env.HOME||process.env.AGY_CLI_FORCE_FILE_TO
 if(args==='--version')console.log('agy 1.6.4');
 else if(args==='login --no-browser'){
   if(fs.existsSync(token)){console.log('Already signed in');process.exit(0);}
+  if(process.env.STUBBORN)process.on('SIGTERM',()=>{}); // Ends only when forced, except on Windows.
   if(process.env.NO_LINK){console.error('unknown command');process.exit(2);}
   console.log('Open this URL:\n\n  https://accounts.google.com/o/oauth2/auth?prompt=consent&response_type=code&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=s\n\nPaste the code:');
   require('readline').createInterface({input:process.stdin}).once('line',code=>{

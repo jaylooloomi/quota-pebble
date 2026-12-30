@@ -47,6 +47,23 @@ test('signing out or in again waits for a running read, which could bring the ol
     fs.rmSync(mark);reading=a.read('gemini');await started();await Promise.all([a.logout(),reading]);assert.equal(fs.existsSync(token(home)),false);
   }finally{await remove(home);}
 });
+test('each Antigravity sign-in has its own identity, so usage of two accounts is never mixed',async()=>{
+  const home=temp(),a=agy(home),identity=async x=>(await x.read('gemini')).identityKey;
+  try{
+    await signIn(a,'20');const first=await identity(a);assert.ok(first);assert.equal(await identity(agy(home)),first);
+    await assert.rejects(signIn(a,'bad'));assert.equal(await identity(a),first);
+    await signIn(a,'30');assert.notEqual(await identity(a),first);
+  }finally{await remove(home);}
+});
+test('closing an Antigravity account waits until its programs have ended',async()=>{
+  const home=temp(),mark=path.join(temp(),'mark'),started=async()=>{while(!fs.existsSync(mark))await new Promise(r=>setTimeout(r,20));};
+  try{
+    await signIn(agy(home),'20');const a=agy(home,{SLOW:mark,STUBBORN:'1'});let ended=0;const count=()=>{ended++;};
+    a.read('gemini').then(count,count);await started();await a.close();assert.equal(ended,1);
+    const login=a.login('gemini',async()=>{void a.close();});
+    await assert.rejects(login,{message:'登入已取消'});await a.close();assert.equal(fs.readFileSync(token(home),'utf8'),'20');
+  }finally{await remove(home);}
+});
 test('an agy that cannot sign in says to update it, and an unasked code is refused',async()=>{
   const home=temp(),a=agy(home,{NO_LINK:'1'});
   try{await assert.rejects(signIn(a,'1'),{code:'missing_cli'});assert.throws(()=>a.submitCode('gemini','1'));await assert.rejects(new AgyAccount(home,()=>null).login('gemini',async()=>{}),{code:'missing_cli'});}finally{await remove(home);}
