@@ -30,6 +30,7 @@ export class Providers {
     if(claudeConfigDir)this.claudeLogin=new ClaudeLogin(()=>this.claudeCommand());
   }
   get usesClaudeWeb(){return !!this.claudeWeb;}
+  get claudeCleanupPending(){return !!this.claudeWeb?.cleanupPending;}
   get claudeWebBound(){return !!this.claudeWeb?.account;}
   async prepareClaudeWeb(){if(!this.claudeWeb)return false;await this.claudeWeb.prepare();return true;}
   reopenClaudeWeb(){this.claudeWeb?.reopen();}
@@ -56,13 +57,17 @@ export class Providers {
     if (!web) return this.claudeCode.read();
     if (this.claudeConfigDir || web.signedOut) return web.read();
     const own = await this.claudeCode.account(), bound = web.account;
-    if (bound && (!own || bound.org !== own.org || bound.identity !== own.identity)) return web.read();
-    try { return await this.claudeCode.read(); }
+    if (bound && (!bound.identity || !own || bound.org !== own.org || bound.identity !== own.identity)) return web.read();
+    try {
+      const reading = await this.claudeCode.read();
+      if (bound && reading.identityKey !== bound.identity) throw new ProviderError('auth','Claude 帳號已變更，請重新登入');
+      return reading;
+    }
     catch (error) {
       const code = error instanceof ProviderError ? error.code : 'network';
       if (!bound || code === 'rate_limit') throw error;
       // A web login that ended matters only when Claude Code needs a new sign-in too.
-      try { return await web.read(); } catch (webError) { throw code === 'auth' ? webError : error; }
+      try { return await web.read(); } catch (webError) { throw code === 'auth' || (webError instanceof ProviderError && webError.code === 'rate_limit') ? webError : error; }
     }
   }
   async login(id: ProviderId, openUrl: (url: string) => Promise<void>, progress: (value: LoginProgress) => void = () => {}) {
