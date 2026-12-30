@@ -17,8 +17,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.evaluate(({ipcMain})=>{
    ipcMain.removeHandler('weather');
    ipcMain.handle('weather',(_,city)=>{
-     if(typeof city==='string')return [{name:'London',latitude:51,longitude:0}];
-     if(city.name==='Tokyo')return null;
+     if(city.language)return [{id:7,name:{'zh-TW':'倫敦',ja:'ロンドン',ko:'런던'}[city.language]??'London',latitude:51,longitude:0}];
+     if(city.latitude===35.68)return null;
      const hours=Array.from({length:24},(_,i)=>'2026-05-11T'+String(i).padStart(2,'0')+':00');
      return {data:{current:{time:hours[11],temperature_2m:10,apparent_temperature:11,relative_humidity_2m:83,wind_speed_10m:7,weather_code:0,is_day:1},
        hourly:{time:hours,temperature_2m:hours.map((_,i)=>i),weather_code:hours.map(()=>0)},
@@ -31,8 +31,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.waitForSelector('#notch');await page.waitForTimeout(450);
  const shot=async name=>{const image=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(dir,name+'.png'),Buffer.from(image,'base64'));};
  console.log(dir);
+ // The compact notch is only as wide as its content: no empty middle, equal ends.
+ const snug=()=>page.evaluate(()=>{const n=document.getElementById('notch').getBoundingClientRect(),p=document.querySelector('#notch .peek').getBoundingClientRect(),kids=[...document.querySelector('#notch .peek').children].filter(x=>x.getClientRects().length).map(x=>x.getBoundingClientRect());
+   return [Math.abs(n.width-p.width-52)<=2,kids.every((r,i)=>!i||r.left-kids[i-1].right<=16)];});
  await shot('compact');
- assert.equal(await page.locator('#notch').evaluate(n=>n.offsetWidth),426);
+ assert.deepEqual(await snug(),[true,true]);
  for(const locale of ['zh-TW','ja','ko','en']){
    await page.evaluate(lang=>window.quota.settings({locale:lang}),locale);
    await page.waitForFunction(lang=>{
@@ -105,7 +108,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.deepEqual(await chips(),['執行中 2']);assert.deepEqual(await orange(),[false,false]);
  await push({liveCoverage:false,counts:{waiting:3,running:2},rows:[]});
  assert.deepEqual(await chips(),[]);assert.deepEqual(await orange(),[false,false]);
- await show({locale:'en'});await page.waitForTimeout(400);assert.equal(await page.locator('#notch').evaluate(n=>n.offsetWidth),426);
+ await show({locale:'en'});await page.waitForTimeout(400);assert.deepEqual(await snug(),[true,true]);
  await page.locator('#notch').evaluate(n=>n.classList.add('away'));
  // Shown briefly after it is turned on, then out of the way.
  await page.waitForSelector('#notch.away',{state:'attached'});await page.waitForTimeout(350);
@@ -263,10 +266,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    await page.waitForSelector('#notch .weather-board h2');
    assert.equal(await page.locator('#notch .weather-board').evaluate(n=>n.scrollWidth<=n.clientWidth),true);
  }
- await page.locator('.places button').nth(1).click();
+ await show({locale:'en'});await page.locator('.places button').nth(1).click();
  await page.getByText('Tokyo · Offline').waitFor();
  await page.locator('.places button').last().click();await page.fill('#notch .sky input','London');await page.press('#notch .sky input','Enter');await page.click('#notch .sky form div button');
  await page.getByText('London · 11:00').waitFor();
+ // City names follow the language, also those the user added.
+ const cityNames=()=>page.locator('#notch .places button').allTextContents();
+ for(const [locale,names] of [['zh-TW',['台北','東京','巴黎','紐約','倫敦']],['ja',['台北','東京','パリ','ニューヨーク','ロンドン']],['ko',['타이베이','도쿄','파리','뉴욕','런던']],['en',['Taipei','Tokyo','Paris','New York','London']]]){
+   await show({locale});await page.waitForFunction(names=>names.every((n,i)=>document.querySelectorAll('#notch .places button')[i]?.textContent===n),names);
+   assert.deepEqual((await cityNames()).slice(0,5),names);assert.match(await page.locator('#notch .weather-board strong').first().textContent(),new RegExp('^'+names[4]+' · 11:00'));
+   if(locale==='zh-TW')await shot('weather-zh');
+ }
  // On a narrow screen the task numbers never push the cat or the readings off it.
  await push({liveCoverage:true,inferred:true,counts:{waiting:12,running:34},rows:[]});await show({locale:'ja'});
  const cdp=await page.context().newCDPSession(page);
@@ -289,7 +299,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  console.log('Virtual display frames',times.length,'p95 ms',times[Math.floor(times.length*.95)]);
  if(process.env.NOTCH_FULL_CYCLES==='1'){
    const metrics=await page.evaluate(async()=>{
-     const root=document.getElementById('notch'),intervals=[];
+     const root=document.getElementById('notch'),intervals=[],compact=root.offsetWidth;
      let last,maxError=0,done=false;
      function sample(now){
        if(last)intervals.push(now-last);
@@ -300,7 +310,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
      }
      requestAnimationFrame(sample);
      for(let i=0;i<30;i++){
-       for(const [x,y,wait,width,height] of [[2,312,800,426,45],[390,10,480,784,0]]){
+       for(const [x,y,wait,width,height] of [[2,312,800,compact,45],[390,10,480,784,0]]){
          window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y}));
          if(width===784){await new Promise(r=>setTimeout(r,140));root.querySelector('.peek').click();}
          await new Promise(r=>setTimeout(r,wait));

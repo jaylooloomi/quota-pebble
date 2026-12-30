@@ -52,7 +52,9 @@
  }
  displaySelect.onchange=()=>api.settings({notchDisplay:displaySelect.value});
  let locale,t,active=false,open=false,shown=false,near=false,hit,timer,last=0,seq=0;
- const cities=[['Taipei',25.04,121.56],['Tokyo',35.68,139.69],['Paris',48.86,2.35],['New York',40.71,-74]].map(([name,latitude,longitude])=>({name,latitude,longitude}));
+ const cities=[['Taipei',25.04,121.56,'台北','台北','타이베이'],['Tokyo',35.68,139.69,'東京','東京','도쿄'],['Paris',48.86,2.35,'巴黎','パリ','파리'],['New York',40.71,-74,'紐約','ニューヨーク','뉴욕']]
+   .map(([name,latitude,longitude,zh,ja,ko])=>({name,latitude,longitude,names:{en:name,'zh-TW':zh,ja,ko}}));
+ const cityName=c=>c.names?.[locale]??c.name;
  let city=cities[0];
  try{
    const saved=JSON.parse(localStorage.getItem('notchCity'));
@@ -68,10 +70,20 @@
    if(!cities.includes(c)){if(cities.length===5)cities.pop();cities.push(c);}
    city=c;form.hidden=true;localStorage.setItem('notchCity',JSON.stringify(c));load();
  }
+ // A place the user added is known in the language it was found in; ask once for each other one.
+ async function nameCity(c){
+   const asked=locale;
+   if(c.names?.[asked])return;
+   const found=await api.weather(c.id?{id:c.id,language:asked}:{search:c.name.split(', ')[0],language:asked,near:{latitude:c.latitude,longitude:c.longitude}});
+   if(!found?.length)return;
+   c.id=found[0].id;c.names={...c.names,[asked]:found[0].name};
+   if(city===c)localStorage.setItem('notchCity',JSON.stringify(c));
+   if(locale===asked){places();const title=board.querySelector('strong');if(city===c&&title?.dataset.rest)title.textContent=cityName(c)+title.dataset.rest;}
+ }
  function places(){
    const row=q('.places');row.replaceChildren();
    cities.forEach(c=>{
-     const b=node(row,'button',c.name);b.title=c.name;b.classList.toggle('chosen',city===c);b.onclick=()=>select(c);
+     const b=node(row,'button',cityName(c));b.title=cityName(c);b.classList.toggle('chosen',city===c);b.onclick=()=>select(c);
    });
    const add=node(row,'button','＋');add.title=t[12];add.onclick=()=>{
      form.hidden=false;form.querySelector('div').replaceChildren();form.querySelector('input').focus();
@@ -83,11 +95,11 @@
    e.preventDefault();
    const results=form.querySelector('div'),name=form.querySelector('input').value;
    results.textContent='…';
-   const found=await api.weather(name);
+   const asked=locale,found=await api.weather({search:name,language:asked});
    if(name!==form.querySelector('input').value)return;
    results.textContent=found?.length?'':found?t[15]:t[13];
    found?.forEach(c=>{
-     const b=node(results,'button',c.name);b.type='button';b.onclick=()=>select(c);
+     const b=node(results,'button',c.name);b.type='button';b.onclick=()=>select({...c,names:{[asked]:c.name}});
    });
  };
  function symbol(code,day=true){
@@ -95,15 +107,16 @@
  }
  const deg=v=>v==null?'—':Math.round(v)+'°';
  async function load(){
-   const request=++seq;last=Date.now();places();board.textContent='…';
-   const result=await api.weather(city);
+   const request=++seq;last=Date.now();places();cities.forEach(nameCity);board.textContent='…';
+   const result=await api.weather({latitude:city.latitude,longitude:city.longitude});
    if(seq!==request)return;
    if(result?.stale)last=0;
-   if(!result){last=0;board.textContent=city.name+' · '+t[13];return;}
+   if(!result){last=0;board.textContent=cityName(city)+' · '+t[13];return;}
    const {current:c,hourly:h,daily:d}=result.data;
    board.replaceChildren();
    const now=node(board,'div','');
-   node(now,'strong',city.name+' · '+c.time.slice(11)+(result.stale?' · '+t[14]:''));
+   const rest=' · '+c.time.slice(11)+(result.stale?' · '+t[14]:'');
+   node(now,'strong',cityName(city)+rest).dataset.rest=rest;
    const temp=node(now,'h2','');node(temp,'span',symbol(c.weather_code,c.is_day));temp.append(' '+deg(c.temperature_2m));
    node(now,'small',t[11]+' '+deg(c.apparent_temperature)+' · '+t[9]+' '+c.relative_humidity_2m+'%');
    node(now,'small',t[10]+' '+Math.round(c.wind_speed_10m)+' km/h');
@@ -204,7 +217,7 @@
    const parts=NotchPanel.taskSummary(state.tasks,locale),key=JSON.stringify(parts);
    if(key===shownTasks)return;
    shownTasks=key;
-   root.classList.toggle('waiting',parts.some(p=>p.kind==='waiting'));root.classList.toggle('busy',!!parts.length);
+   root.classList.toggle('waiting',parts.some(p=>p.kind==='waiting'));
    root.querySelectorAll('.tasks').forEach(box=>box.replaceChildren(...parts.map(p=>{
      const n=document.createElement('span');n.className='task '+p.kind;n.textContent=p.text;return n;
    })));
@@ -300,6 +313,8 @@
    rim.setAttribute('d',`M0 1 Q12 1 12 13 V${h-r} q0 ${r} ${r} ${r} H${w-12-r} q${r} 0 ${r} -${r} V13 Q${w-12} 1 ${w} 1 V-5 H0Z`);
  }
  new ResizeObserver(draw).observe(root);
+ // The compact notch is as wide as what it shows.
+ const peek=q('.peek');new ResizeObserver(()=>root.style.setProperty('--compact',peek.offsetWidth+52+'px')).observe(peek);
  function change(value){
    clearTimeout(timer);
    if(open===value)return;

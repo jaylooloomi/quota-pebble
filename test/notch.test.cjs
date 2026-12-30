@@ -39,7 +39,7 @@ test('weather rejects invalid coordinates, caches successes and marks expired fa
 });
 test('city search encodes input and returns only display and forecast fields',async t=>{
  const fetch=t.mock.method(global,'fetch',async()=>({ok:true,json:async()=>({results:[{name:'Paris',country:'France',latitude:48,longitude:2,id:123}]})}));
- assert.deepEqual(await weather('Paris&count=100'),[{name:'Paris, France',latitude:48,longitude:2}]);
+ assert.deepEqual(await weather({search:'Paris&count=100',language:'en'}),[{id:123,name:'Paris, France',latitude:48,longitude:2}]);
  const url=new URL(fetch.mock.calls[0].arguments[0]);
  assert.equal(url.hostname,'geocoding-api.open-meteo.com');
  assert.equal(url.searchParams.get('count'),'5');
