@@ -143,3 +143,35 @@ test('a locked Antigravity backup cannot undo a completed switch or revive the o
   assert.equal(Math.round((await recovered.read('gemini')).windows[0].usedPercent),70);
   await recovered.logout();assert.equal(agy(home).bound,false);
 });
+
+test('legacy interrupted Antigravity switch never attributes B to A',async t=>{
+  const home=temp();t.after(()=>remove(home));await signIn(agy(home),'15');
+  const id=path.join(home,'sign-in-id'),old=fs.readFileSync(id,'utf8');
+  fs.renameSync(token(home),token(home)+'.kept');fs.writeFileSync(token(home),'85');
+  const reading=await agy(home).read('gemini');
+  assert.equal(Math.round(reading.windows[0].usedPercent),15);
+  assert.ok(reading.identityKey);assert.notEqual(reading.identityKey,old);
+});
+for(const phase of ['registered','backup','new-login','identity-temp','committed','backup-deleted']){
+  test('Antigravity restart at '+phase+' keeps login and identity together',async t=>{
+    const home=temp();t.after(()=>remove(home));
+    const id=path.join(home,'sign-in-id'),journal=path.join(home,'sign-in-switch.json');
+    const old=require('node:crypto').randomUUID(),next=require('node:crypto').randomUUID();
+    const live=token(home),backup=live+'.kept';
+    fs.mkdirSync(path.dirname(live),{recursive:true});fs.writeFileSync(id,old);fs.writeFileSync(live,'15');
+    fs.writeFileSync(journal,JSON.stringify({next,previous:[path.basename(live)]}));
+    if(phase!=='registered')fs.renameSync(live,backup);
+    if(!['registered','backup'].includes(phase))fs.writeFileSync(live,'85');
+    if(phase==='identity-temp')fs.writeFileSync(id+'.tmp',next);
+    const committed=['committed','backup-deleted'].includes(phase);
+    if(committed)fs.writeFileSync(id,next);
+    if(phase==='backup-deleted')fs.unlinkSync(backup);
+    for(let n=0;n<2;n++){
+      const account=agy(home);assert.equal(account.cleanupPending,false);
+      assert.equal(fs.existsSync(journal),false);
+      assert.equal(fs.readFileSync(id,'utf8'),committed?next:old);
+      assert.ok(fs.readFileSync(live,'utf8')===(committed?'85':'15'));
+      assert.equal(fs.existsSync(backup),false);
+    }
+  });
+}

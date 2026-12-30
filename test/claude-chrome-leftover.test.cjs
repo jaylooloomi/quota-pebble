@@ -187,3 +187,32 @@ test('cancel during previous cleanup never opens a login window',async t=>{
   assert.equal(opened,0);const restarted=new ClaudeWebSession(root);await restarted.retryCleanup();
   assert.equal(new ClaudeWebSession(root).cleanupPending,false);
 });
+
+for(const separate of [false,true])test('v1.34.0 cleanup without owners keeps web account and skips only unknown rows '+(separate?'separate':'primary'),async t=>{
+  const {Providers}=require('../dist/providers');
+  const root=folder({version:1,partition:'persist:pebble-claude-web-'+uuid,org:uuid,identity:'web-B'});
+  const old=require('node:crypto').randomUUID(),partition='persist:pebble-claude-web-'+old;
+  const legacy=[[partition,old],['persist:pebble-claude-web-'+require('node:crypto').randomUUID(),null]];
+  const file=path.join(root,'web-quota.json.cleanup');
+  fs.writeFileSync(file,JSON.stringify(legacy));fs.mkdirSync(path.join(root,old,'chrome-login'),{recursive:true});
+  const web=new ClaudeWebSession(root);
+  assert.equal(web.blocked,undefined);assert.ok(web.cleanupWarning);
+  web.active={source:{read:async()=>({identityKey:'web-B'})}};
+  const service=new Providers({close(){}},()=> 'code_assist',separate?root:undefined,web,{account:async()=>null,read:async()=>({identityKey:'local-A'})});
+  assert.equal((await service.read('claude')).identityKey,'web-B');
+  t.mock.method(ClaudeChromeLogin.prototype,'start',async()=>{});
+  t.mock.method(ClaudeChromeLogin.prototype,'close',async()=>{});
+  await web.prepare();assert.ok(web.pending);await web.cancel();await web.logout();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')),legacy);
+  assert.ok(fs.existsSync(path.join(root,old)));assert.ok(new ClaudeWebSession(root).signedOut);
+});
+test('explicit Claude logout survives a damaged cleanup file while a never-bound card uses CLI',async()=>{
+  const {Providers}=require('../dist/providers');
+  for(const saved of [null,undefined]){
+    const root=folder(saved);fs.writeFileSync(path.join(root,'web-quota.json.cleanup'),'[');
+    const web=new ClaudeWebSession(root);let reads=0;
+    const service=new Providers({close(){}},()=> 'code_assist',undefined,web,{read:async()=>{reads++;return {identityKey:'local'};}});
+    if(saved===null){await assert.rejects(service.read('claude'),{code:'auth'});assert.equal(reads,0);}
+    else assert.equal((await service.read('claude')).identityKey,'local');
+  }
+});
