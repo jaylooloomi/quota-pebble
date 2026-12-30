@@ -62,9 +62,24 @@ const {_electron}=require('playwright'),assert=require('node:assert/strict'),fs=
     const compactGeometry=()=>page.locator('.compact-provider').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height}}));
     await page.locator('#collapse').click();await page.waitForTimeout(100);await page.locator('#roam-pet').waitFor({state:'visible',timeout:20000});assert.equal((await page.evaluate(()=>quota.getState())).settings.petRoam,true,'stage companion preference preserved');const compact=await compactGeometry();assert.equal(await page.locator('.compact-task-summary').isVisible(),true);
     for(const locale of ['zh-TW','en','ja','ko']){await page.evaluate(locale=>quota.settings({locale}),locale);
-    await page.evaluate(async()=>{const s=await quota.getState(),now=Date.now(),yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);yesterday.setHours(0,0,0,0);TaskPanel.update({...s,tasks:{...s.tasks,liveCoverage:true,inferred:true,counts:{running:100,waiting:1,unknown:2},rows:Array.from({length:100},(_,i)=>({status:'running',confirmedAt:i<98?now:i===98?yesterday.getTime():null}))}},false);});
-    assert.equal(await page.locator('.summary-running').innerText(),'100*','running count leads');assert.match(await page.locator('.summary-recent').innerText(),/98\*$/,'today count');assert.match(await page.locator('.summary-history').innerText(),/99\*$/,'three-day count');assert.doesNotMatch(await page.locator('.compact-task-summary').textContent(),/8h/,'8h removed');assert.doesNotMatch(await page.locator('.compact-task-summary').getAttribute('aria-label'),/8h/,'accessible summary matches visible metrics');
-    const clipped=await page.locator('.compact-task-summary').evaluate(e=>{const r=e.getBoundingClientRect();return [...e.querySelectorAll('.summary-running,.summary-running-label,.summary-recent,.summary-history')].some(n=>{const b=n.getBoundingClientRect();return n.scrollWidth>n.clientWidth+1||b.top<r.top-1||b.bottom>r.bottom+1||b.left<r.left-1||b.right>r.right+1;});});if(clipped)console.log(await page.locator('.compact-task-summary').evaluate(e=>({box:e.getBoundingClientRect().toJSON(),nodes:[...e.children].map(n=>({text:n.textContent,box:n.getBoundingClientRect().toJSON(),scroll:n.scrollWidth,client:n.clientWidth,font:getComputedStyle(n).font}))})));assert.equal(clipped,false,'summary text fully visible '+locale);}
+      // Read the same render as the fixture. A live two-row scan can replace
+      // it between separate Playwright calls, especially on slower runners.
+      const summary=await page.evaluate(async()=>{const s=await quota.getState(),now=Date.now(),yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);yesterday.setHours(0,0,0,0);TaskPanel.update({...s,tasks:{...s.tasks,liveCoverage:true,inferred:true,counts:{running:100,waiting:1,unknown:2},rows:Array.from({length:100},(_,i)=>({status:'running',confirmedAt:i<98?now:i===98?yesterday.getTime():null}))}},false);
+        const box=document.querySelector('.compact-task-summary'),r=box.getBoundingClientRect();
+        const clipped=[...box.querySelectorAll('.summary-running,.summary-running-label,.summary-recent,.summary-history')].some(n=>{
+          const b=n.getBoundingClientRect();
+          return n.scrollWidth>n.clientWidth+1||b.top<r.top-1||b.bottom>r.bottom+1||b.left<r.left-1||b.right>r.right+1;
+        });
+        return {running:box.querySelector('.summary-running').innerText,recent:box.querySelector('.summary-recent').innerText,
+          history:box.querySelector('.summary-history').innerText,text:box.textContent,label:box.getAttribute('aria-label'),clipped};
+      });
+      assert.equal(summary.running,'100*','running count leads');
+      assert.match(summary.recent,/98\*$/,'today count');
+      assert.match(summary.history,/99\*$/,'three-day count');
+      assert.doesNotMatch(summary.text,/8h/,'8h removed');
+      assert.doesNotMatch(summary.label,/8h/,'accessible summary matches visible metrics');
+      assert.equal(summary.clipped,false,'summary text fully visible '+locale);
+    }
     await page.evaluate(async()=>TaskPanel.update(await quota.getState(),false));
     await page.screenshot({path:output+'/compact-summary.png'});
     await page.evaluate(async()=>{await quota.settings({locale:'zh-TW'});const s=await quota.getState(),now=Date.now();TaskPanel.update({...s,tasks:{...s.tasks,liveCoverage:true,inferred:true,counts:{running:3},rows:Array.from({length:9},(_,i)=>({status:i<3?'running':'idle',confirmedAt:now-(i<4?0:86400000)}))}},false);});await page.screenshot({path:output+'/running-first-03.png'});
