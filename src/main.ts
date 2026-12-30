@@ -86,6 +86,7 @@ function configureFullscreen(){
       win.setOpacity(hidden?0:1);
       syncHit();
       if(!hidden)maintainTop();
+      publish(); // Messages wait until the notch can be seen again.
     });
   }
 }
@@ -146,7 +147,7 @@ function paceAntigravity(){if(!demo)poller.setMinimumInterval('gemini',settings.
 let autoReconnect:AutoReconnect|undefined;
 let diagnostics:Diagnostics|undefined;
 let morningHello:MorningHello|undefined;
-function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, claudeCleanupPending:providers?.claudeCleanupPending, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, notchDisplays:notchDisplays(), platform: process.platform }; }
+function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, notchCovered:covered||!win?.isVisible(), claudeCleanupPending:providers?.claudeCleanupPending, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, notchDisplays:notchDisplays(), platform: process.platform }; }
 function publish() {
   persistRateLimits();
   if(taskMonitor)taskPeak?.observe(taskMonitor.snapshot(),!paused);
@@ -240,6 +241,8 @@ function installHandlers() {
     'get-state': () => snapshot(),
     'pet-feed-configure':(_event:any,action:unknown,value:unknown)=>{try{petMessages.configure(action,value);return{ok:true};}catch{return{ok:false};}},
     'pet-message-preview':()=>petMessages.preview(),
+    'pet-messages-seen':(_event:any,ids:unknown)=>petMessages.seen(ids),
+    'feed-open':async(_event:any,id:unknown)=>{const link=petMessages.link(id);if(link)await shell.openExternal(link);},
     'pet-message-present':(_event:any,id:unknown,anchor:unknown)=>{if(typeof anchor!=='number'||!Number.isFinite(anchor))return;const message=petMessages.snapshot().items[0];petMessageWindow.show(message&&message.id===id?message:null,Math.max(0,Math.min(464,anchor)),expanded||paused||taskBubble.isVisible);},
     'task-bubble-anchor':(_event:any,x:unknown)=>taskBubble?.setAnchor(x),
     'tasks-start':async()=>{await taskMonitor.refresh();return taskMonitor.snapshot();},
@@ -415,8 +418,8 @@ else {
     win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     win.on('close', event => { if (!quitting) { event.preventDefault(); win.hide(); } });
     win.on('will-move',event=>{if(settings.notch){event.preventDefault();return;}win.webContents.send('pet-suspend','drag');expectedBounds=undefined;settings.dock=undefined;userDragging=true;});
-    win.on('hide',()=>win.webContents.send('pet-suspend','hide'));
-    win.on('show',()=>{maintainTop();win.webContents.send('pet-suspend','resume');});
+    win.on('hide',()=>{win.webContents.send('pet-suspend','hide');publish();}); // A message nobody can see stays unread.
+    win.on('show',()=>{maintainTop();win.webContents.send('pet-suspend','resume');publish();});
     win.on('blur',()=>{setTimeout(maintainTop,100);});
     win.on('restore',maintainTop);
     topTimer=setInterval(maintainTop,2000);

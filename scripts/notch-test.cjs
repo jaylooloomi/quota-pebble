@@ -91,7 +91,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.evaluate(({ipcMain})=>{global.notchHits=[];ipcMain.removeHandler('notch-hit');ipcMain.handle('notch-hit',(_,v)=>{global.notchHits.push(v);});});
  // Work in progress is counted on the compact notch; a waiting task turns it orange.
  const push=tasks=>app.evaluate(({BrowserWindow},tasks)=>{global.testTasks=tasks;const win=BrowserWindow.getAllWindows()[0];
-   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&value.tasks||global.testTasks?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders},auth:{...value.auth,...global.testAuth}}:value);}
+   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&value.tasks||global.testTasks?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders},auth:{...value.auth,...global.testAuth},...global.testRoot}:value);}
  },tasks).then(()=>page.evaluate(()=>window.quota.settings({remaining:true})));
  const chips=()=>page.locator('#notch .peek .task').allTextContents();
  const orange=()=>page.locator('#notch').evaluate(n=>[n.classList.contains('waiting'),getComputedStyle(n,'::after').backgroundImage.includes('255, 159, 67')]);
@@ -381,6 +381,44 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.click('#notch .fold');await page.waitForSelector('#notch.away',{state:'attached'});await expand();
  assert.equal(await page.evaluate(()=>activeDetail),'claude','the sign-in in progress comes back');
  await app.evaluate(()=>{global.testAuth=undefined;});await show({locale:'zh-TW'});await page.evaluate(()=>{activeDetail=null;render(state);});await tab('quota').click();
+ // The preview folds the panel and slides down; it stays under the pointer and leaves about eight seconds later.
+ await tab('messages').click();await page.locator('#feed-recent p').waitFor();
+ const pending=()=>page.evaluate(async()=>(await window.quota.getState()).petMessages.items.length);
+ await page.click('#feed-preview');await page.waitForSelector('#notch.telling:not(.away):not(.wide)');const began=Date.now();
+ assert.deepEqual(await page.locator('#notch .news').evaluate(n=>[...n.children].map(x=>x.textContent)),['Quota Pebble','Hello 👋','']);
+ assert.equal(await page.locator('#notch .peek time').isVisible(),false);await page.waitForTimeout(500);await shot('message');
+ await page.waitForSelector('#notch.away',{state:'attached',timeout:10000});assert.ok(Date.now()-began>7000&&Date.now()-began<9500,'eight seconds');
+ await page.waitForFunction(()=>!document.getElementById('notch').classList.contains('telling'));assert.equal(await pending(),0);
+ // Several at once are one message; a task that waits for the user and full screen come first.
+ // The fixture replaces what the main process sends, so an ordinary update cannot wipe it.
+ const article=(id,title,linked=true)=>({id,title,source:'www.nasa.gov',sourceId:'s',time:Date.now()-(+id+1)*3000000,linked});
+ const feed=async(items,recent=[],{waiting=0,covered=false}={})=>{
+   await app.evaluate((_,[items,recent,waiting,covered])=>{global.testTasks={liveCoverage:true,counts:{waiting,running:0}};global.testRoot={petMessages:{muted:false,overflow:0,sources:[],items,recent},notchCovered:covered};},[items,recent,waiting,covered]);
+   await show({remaining:true});return page.locator('#notch').evaluate(n=>n.classList.contains('telling')&&!n.classList.contains('away'));
+ };
+ const two=[article('0','First'),article('1','A long headline about a rocket that goes on and on, past the end of the compact notch and further')];
+ assert.equal(await feed(two,[],{waiting:1}),false);assert.equal(await feed(two,[],{covered:true}),false);
+ assert.equal(await feed(two),true);await page.waitForTimeout(450);await shot('message-long');
+ assert.equal(await page.locator('#notch .news .count').textContent(),'+1');
+ assert.deepEqual(await page.evaluate(()=>{const n=document.getElementById('notch').getBoundingClientRect(),b=document.querySelector('#notch .news').getBoundingClientRect();return [n.left>=0&&n.right<=innerWidth,b.right<=n.right-20];}),[true,true]);
+ assert.equal(await feed(two,[],{covered:true}),false,'full screen takes it away');await page.waitForTimeout(400);
+ assert.equal(await feed(two),true);await page.click('#notch .peek');await page.waitForFunction(()=>document.getElementById('notch').dataset.page==='messages');
+ assert.equal(await page.evaluate(()=>document.getElementById('notch').classList.contains('wide')),true);await page.waitForTimeout(350);
+ // The page lists the latest messages; a click opens the article.
+ await app.evaluate(({ipcMain})=>{ipcMain.removeHandler('feed-open');ipcMain.handle('feed-open',(_,id)=>{global.openedArticle=id;});});
+ await feed([],['Rocket','Space station','Moon base','Telescope','Launch','Crew'].map((title,i)=>article(String(i),title,i!==1)));
+ assert.equal(await page.locator('#feed-recent .feed-article').count(),6);assert.equal(await page.locator('#feed-recent .feed-article').nth(1).isDisabled(),true);
+ await page.waitForTimeout(400);await shot('messages-page');await page.locator('#feed-recent .feed-article').first().click();
+ assert.equal(await app.evaluate(()=>global.openedArticle),'0');
+ await app.evaluate(()=>{global.testRoot=undefined;});await show({remaining:true});
+ // Hiding the window keeps an unread message: it starts again when the window is back.
+ await page.click('#feed-preview');await page.waitForSelector('#notch.telling:not(.away):not(.wide)');
+ const visible=on=>app.evaluate(({BrowserWindow},on)=>{const win=BrowserWindow.getAllWindows()[0];on?win.showInactive():win.hide();},on);
+ await visible(false);await page.waitForSelector('#notch.away',{state:'attached'});await new Promise(r=>setTimeout(r,8600));
+ assert.equal(await pending(),1,'a message nobody could see is still unread');
+ await visible(true);await page.waitForSelector('#notch.telling:not(.away)');
+ await page.click('#notch .peek');await page.waitForFunction(()=>document.getElementById('notch').dataset.page==='messages');
+ await tab('quota').click();
  // The floating island measures itself again after the notch is turned off.
  await page.locator('#notch .service[data-provider=claude] .trend').click();await page.locator('#notch .card.alone .trend-chart').waitFor();
  await show({notch:false});await page.evaluate(()=>{setView('accounts');return window.quota.expand(true);});await page.waitForTimeout(300);

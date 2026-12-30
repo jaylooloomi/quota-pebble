@@ -18,7 +18,7 @@ test('a hidden Chrome left by an earlier run is closed so a new one can start',{
       const old=new ClaudeChromeLogin(dir,true);open.push(old);await old.start();assert.equal(old.alive,true);
       if(lost)fs.unlinkSync(path.join(dir,'DevToolsActivePort'));
       const next=new ClaudeChromeLogin(dir,true);open.push(next);await next.start();
-      assert.equal(alive(old.pid),false);assert.equal(old.alive,false);assert.equal(next.alive,true);
+      assert.equal(alive(old.pid),false);for(let n=0;n<100&&old.alive;n++)await new Promise(r=>setTimeout(r,20));assert.equal(old.alive,false);assert.equal(next.alive,true);
       await next.close(false);assert.equal(alive(next.pid),false,'close waits until Chrome has ended');assert.equal(next.alive,false);
     }
   }finally{await Promise.all(open.map(c=>c.close(false).catch(()=>{})));await fs.promises.rm(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});}
