@@ -194,7 +194,7 @@
    const say=NotchPanel.text(locale),translate=value=>QuotaI18n.translate(value,locale);
    const items=state.settings.order.filter(id=>state.providers[id]&&cardNodes[id]&&state.settings.visible?.[id]!==false).map(id=>{
      const s=state.providers[id],expired=s.updatedAt&&Date.now()-Date.parse(s.updatedAt)>24*3600000;
-     const all=s.enabled&&!expired?QuotaPresentation.groupWindows(s.reading?.windows??[]):[],{w:paced,p}=paceData(id,all);
+     const all=s.enabled&&!expired?shownWindows(s):[],{w:paced,p}=paceData(id,all);
      const label=w=>translate(w.group?(w.group==='Claude and GPT models'?'Claude／GPT':w.group==='Gemini Models'?'Gemini':w.group)+' · '+w.label.split(' · ').at(-1):QuotaPresentation.windowLabel(w.label));
      const picked=NotchPanel.pickWindows(id,all,paced);
      return {id,base:baseId(id),name:id==='gemini'?(state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'):names[id],

@@ -26,7 +26,7 @@
 
 ### Windows top notch
 
-In Windows v1.33.0, turn on **Settings → Top notch**. The notch hides behind a thin light at the top center of the screen. Rest the pointer there to show the time and the remaining quota of each service. Hover for the account name and quota. Claude accounts rotate in sync with the compact island. Click for hourly weather. Use the icons to open quotas, tasks, messages or settings. With several monitors, choose one under **Show notch on**. The floating island remains the default.
+In Windows v1.33.0, turn on **Settings → Top notch**. The notch hides behind a thin light at the top center of the screen. Rest the pointer there to show the time and the remaining quota of each service. Hover for the account name and quota. Claude accounts rotate in sync with the compact island. Click to open quotas. Use the icons to open hourly weather, tasks, messages or settings. With several monitors, choose one under **Show notch on**. The floating island remains the default.
 
 Weather requests send the selected city's coordinates to Open-Meteo. City searches send the place name you enter. The app does not request your device location.
 
@@ -42,16 +42,16 @@ Weather requests send the selected city's coordinates to Open-Meteo. City search
 ## Get started
 
 1. Download the [Windows x64 portable EXE (v1.33.0)](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.33.0/Quota.Pebble.1.33.0.Windows.x64.exe) and run it. For macOS, the [v1.16.10 release](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10) provides ZIPs for Apple silicon and Intel Macs.
-2. Open **Accounts** and connect the services you use. In Windows v1.32.3, Claude sign-in uses a dedicated Google Chrome window. Pebble closes it after detecting sign-in and then verifies your account and organization and syncs quota. If the window stays open, close it manually to continue.
+2. Open **Accounts** and connect the services you use. Pebble can reuse a verified Claude Code sign-in. To connect an additional Claude account or set up a web fallback, sign in through the dedicated Google Chrome window. Pebble closes it after detecting sign-in and then verifies your account and organization and syncs quota. If the window stays open, close it manually to continue.
 3. Open **Quota** for usage and reset times, **Pacing** for a suggested budget, or **Tasks** for activity.
 
 ## Data sources
 
 | Service | Quota | Task status |
 | --- | --- | --- |
-| Claude | The signed-in Chrome session queries Claude’s internal web quota endpoint. Each account normally refreshes every 15 minutes. | Local Claude Code task registration and authorized Remote Control sessions. |
-| Codex | The official app-server quota RPC uses your ChatGPT subscription sign-in. Install and sign in with the [Codex CLI](https://developers.openai.com/codex/cli). | Local event records and the official relay’s task RPC for authorized devices. |
-| Antigravity / Gemini | Antigravity’s local quota service requires it to be running and signed in. Enterprise Gemini Code Assist is an alternative quota source. | Antigravity’s local task RPC and Google’s official Remote Control relay. |
+| Claude | The main card verifies the Claude Code account and organization before querying usage. A matching Chrome session can provide a fallback. Separately selected accounts use their own Chrome sessions. Each account normally refreshes every 15 minutes. | Local Claude Code task registration and authorized Remote Control sessions. |
+| Codex | The official app-server quota RPC uses your ChatGPT subscription sign-in. On connection failure, Pebble can query the ChatGPT usage endpoint directly. Install and sign in with the [Codex CLI](https://developers.openai.com/codex/cli). | Local event records and the official relay’s task RPC for authorized devices. |
+| Antigravity / Gemini | A signed-in agy CLI (1.5.22 or newer) can report usage with the app closed. The local app service requires a running, signed-in app. Enterprise Gemini Code Assist is an alternative quota source. | Antigravity’s local task RPC and Google’s official Remote Control relay. |
 
 The numbers represent quota percentages. Codex and Gemini normally refresh about every two minutes. Manual refresh follows the same cooldown, and HTTP 429 retry times persist across restarts.
 

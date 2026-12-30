@@ -47,7 +47,7 @@ const {parseAntigravitySummary}=require('../dist/antigravity');
       if(footerButtonPositions)assert.deepEqual(positions,footerButtonPositions,`${locale}: footer buttons must not move with language`);else footerButtonPositions=positions;
       await page.locator('#settings-toggle').click();
       assert.equal(await page.locator('html').getAttribute('lang'),locale);
-      const helloFixture=await page.evaluate(()=>window.quota.getState());helloFixture.morningHello={claude:{day:'2026-10-31',status:'active',at:'2026-10-31T00:00:00Z'}};
+      const helloFixture=await page.evaluate(()=>window.quota.getState());const now=new Date().toISOString();helloFixture.morningHello={claude:{day:now.slice(0,10),status:'active',at:now}};
       await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].webContents.send('state',s),helloFixture);
       assert.equal(await page.locator('#morning-hello-status').count(),0);
       await page.waitForFunction(()=>{const body=document.querySelector('.panel-body');return window.innerHeight>520&&body.scrollHeight<=body.clientHeight+1;},null,{timeout:process.env.QUOTA_TEST_WORKAREA_HEIGHT?3000:30000}).catch(async error=>{console.log(await page.evaluate(()=>({height:innerHeight,body:document.querySelector('.panel-body').clientHeight,scroll:document.querySelector('.panel-body').scrollHeight,settings:document.getElementById('settings').getBoundingClientRect().height,history:document.querySelector('.history-settings').getBoundingClientRect().height,parts:[...document.querySelector('.history-settings').children].map(e=>({name:e.tagName,h:e.getBoundingClientRect().height,text:e.textContent.slice(0,45)}))})));await page.screenshot({path:'test-results/settings-small-failure.png'});throw error;});
@@ -141,9 +141,9 @@ const {parseAntigravitySummary}=require('../dist/antigravity');
       const modern=structuredClone(baseline);
       modern.providers.codex.reading.plan='prolite';
       modern.providers.claude.reading=parseClaude({limits:[
-        {kind:'session',group:'session',percent:12,is_active:false,resets_at:'2096-11-01T00:00:00Z'},
-        {kind:'weekly_all',group:'weekly',percent:15,is_active:false,resets_at:'2096-11-04T13:59:59Z'},
-        {kind:'weekly_scoped',group:'weekly',percent:20,is_active:true,scope:{model:{display_name:'Fable'}},resets_at:'2096-11-04T13:59:59Z'}]},'team');
+        {kind:'session',group:'session',percent:12,is_active:false,resets_at:new Date(Date.now()+3600000).toISOString()},
+        {kind:'weekly_all',group:'weekly',percent:15,is_active:false,resets_at:new Date(Date.now()+3*864e5).toISOString()},
+        {kind:'weekly_scoped',group:'weekly',percent:20,is_active:true,scope:{model:{display_name:'Fable'}},resets_at:new Date(Date.now()+3*864e5).toISOString()}]},'team');
       modern.settings.remaining=true;
       await app.evaluate(({BrowserWindow},value)=>BrowserWindow.getAllWindows()[0].webContents.send('state',value),modern);
       for(const view of ['quota','accounts']){
@@ -249,7 +249,28 @@ const {parseAntigravitySummary}=require('../dist/antigravity');
     assert.equal(await page.locator('#no-visible-providers').isVisible(),false);
     await page.evaluate(()=>window.quota.settings({locale:'unsupported'}));
     assert.equal((await page.evaluate(()=>window.quota.getState())).settings.locale,'ko');
-    const report={passed:true,packaged:!!executablePath,locales:['zh-TW','en','ja','ko'],checks:['settings layout and screenshots in all languages','three provider login details','Claude authorization-code form','Claude verification waiting and cancel control','authorization completed separately from quota cooldown','timeout error with retry','expanded source details','percentage toggle has no wrapping','all quota cards fit','immediate translation and Chinese restoration','language persists across restart','invalid language ignored']};
+    // Keep the retry controls visible after a locked profile fails to clear.
+    await app.evaluate(({ipcMain})=>{
+      for(const name of ['logout','account-remove']){
+        ipcMain.removeHandler(name);
+        ipcMain.handle(name,()=>({ok:false}));
+      }
+    });
+    const added=await page.evaluate(()=>window.quota.addAccount('Fixture'));
+    await page.evaluate(()=>window.quota.refresh());
+    await page.locator('#tab-accounts').click();
+    const extra=page.locator('.card[data-provider="'+added.id+'"]');
+    for(const [button,dialog] of [['.account-logout','.logout-confirm'],['.remove-account','.remove-confirm']]){
+      await extra.locator(button).click();
+      const retry=extra.locator(dialog+' button').first();
+      await retry.click();
+      const alert=extra.locator(dialog+' [role=alert]');
+      await alert.waitFor();
+      assert.match(await alert.innerText(),/다시 시도/);
+      assert.ok(await retry.isEnabled());
+      await extra.locator(dialog+' button').last().click();
+    }
+    const report={passed:true,packaged:!!executablePath,locales:['zh-TW','en','ja','ko'],checks:['settings layout and screenshots in all languages','three provider login details','Claude authorization-code form','Claude verification waiting and cancel control','authorization completed separately from quota cooldown','timeout error with retry','expanded source details','percentage toggle has no wrapping','all quota cards fit','immediate translation and Chinese restoration','language persists across restart','invalid language ignored','failed account cleanup shows translated retry controls']};
     await fs.writeFile('test-results/i18n.json',JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
   }finally{await app.close();await fs.rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
