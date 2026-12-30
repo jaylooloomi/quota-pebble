@@ -65,7 +65,7 @@ export class Providers {
   private async readClaude(): Promise<Reading> {
     const web = this.claudeWeb;
     if (!web) return this.claudeCode.read();
-    if(web.signedOut||this.claudeConfigDir)return web.read();
+    if(web.signedOut||web.loginChoiceUnknown||this.claudeConfigDir)return web.read();
     if(web.blocked)return this.claudeCode.read();
     const own = await this.claudeCode.account(), bound = web.account;
     if (bound && (!bound.identity || !own || bound.org !== own.org || bound.identity !== own.identity)) return web.read();

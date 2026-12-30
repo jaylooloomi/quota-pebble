@@ -31,7 +31,7 @@ import {MorningHello} from './morning-hello';
 import {fitWindow,snapWindow,Dock,Rect} from './window-position';
 import {displayChoices,readDisplay,resolveDisplay,saveDisplay,SavedDisplay} from './notch-display';
 import { homedir } from 'node:os';
-import { ProviderError, ProviderId, ProviderState, providerIds, Reading } from './model';
+import { ProviderError, ProviderId, ProviderState, providerIds, Reading, quotaWarningDue } from './model';
 const demo = process.argv.includes('--demo');
 const testing = process.argv.includes('--test-mode');
 const notchSupported=process.platform==='win32'||(demo&&testing&&process.argv.includes('--test-notch'));
@@ -160,11 +160,7 @@ function publish() {
     for (const [accountId,s] of Object.entries({...poller.states,...accounts?.snapshot().providers}) as [string,ProviderState][]) {
       if (!s.enabled || s.status !== 'ready') continue;
       for (const w of s.reading?.windows ?? []) {
-        const key = `${accountId}:${s.reading?.identityKey??''}:${w.id}`;
-        const reset = w.resetsAt ?? 'unknown';
-        if (w.usedPercent < 85) warned.delete(key);
-        if (w.usedPercent >= 90 && warned.get(key) !== reset) {
-          warned.set(key, reset);
+        if(quotaWarningDue(warned,accountId,s.reading?.identityKey,w)){
           new Notification({ title: t(`${s.provider} 配額即將用完`), body: t(`${w.label} 已使用 ${Math.round(w.usedPercent)}%`) }).show();
         }
       }
@@ -236,10 +232,12 @@ function demoReading(id: ProviderId): Reading {
 const cleanupJobs=new Map<string,{channel:string;work:Promise<unknown>}>();
 async function cleanupResponse(key:string,work:()=>unknown,channel:string){
   const existing=cleanupJobs.get(key);
-  if(existing&&existing.channel!==channel)return {ok:false,message:'清理未完成，請稍後重試'};
-  let job=existing?.work;
+  const removeAfterLogout=existing?.channel==='logout'&&channel==='account-remove';
+  if(existing&&existing.channel!==channel&&!removeAfterLogout)return {ok:false,message:'清理未完成，請稍後重試'};
+  let job=removeAfterLogout?undefined:existing?.work;
   if(!job){
-    job=Promise.resolve().then(work).finally(()=>cleanupJobs.delete(key));
+    const previous=existing?.work.catch(()=>{})??Promise.resolve();
+    job=previous.then(work).finally(()=>{if(cleanupJobs.get(key)?.work===job)cleanupJobs.delete(key);});
     cleanupJobs.set(key,{channel,work:job});
   }
   let timer:NodeJS.Timeout|undefined;

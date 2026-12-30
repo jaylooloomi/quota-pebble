@@ -8,7 +8,7 @@ import {Connections} from './connections';
 import {Providers} from './providers';
 import {ProviderError,ProviderId,Reading,providerIds} from './model';
 type Profile={removing?:boolean;id:string;label:string;enabled:boolean;visible:boolean;reserve:number;window:string;limits?:unknown};
-type Service={readonly bound?:boolean;readonly blocked?:string;readonly cleanupPending?:boolean;retryCleanup?():Promise<void>;cancelLogin(id:ProviderId):void|Promise<void>}&Pick<Providers,'read'|'login'|'submitCode'|'logout'|'close'>&Partial<Pick<Providers,'hello'>>;
+type Service={readonly bound?:boolean;readonly blocked?:string;readonly cleanupPending?:boolean;readonly cleanupWarning?:string;retryCleanup?():Promise<void>;cancelLogin(id:ProviderId):void|Promise<void>}&Pick<Providers,'read'|'login'|'submitCode'|'logout'|'close'>&Partial<Pick<Providers,'hello'>>;
 type Entry={profile:Profile;kind:ProviderId;service:Service;poller:Poller;connections:Connections;removed:boolean};
 const validId=(id:unknown):id is string=>typeof id==='string'&&/^(claude|codex|gemini)-account-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
 export const accountKind=(id:string)=>id.slice(0,id.indexOf('-')) as ProviderId;
@@ -77,7 +77,7 @@ export class Accounts {
   snapshot(){
     const accounts:any[]=[],providers:Record<string,unknown>={},auth:Record<string,unknown>={},enabled:Record<string,boolean>={},visible:Record<string,boolean>={},reservePercent:Record<string,number>={},paceWindows:Record<string,string>={};
     for(const e of this.entries.values()){
-      const p=e.profile;accounts.push({id:p.id,label:p.label,provider:e.kind,...(e.service instanceof Providers?{bound:e.service.claudeWebBound,blocked:e.service.claudeBlocked,damagedRecord:e.service.claudeDamagedRecord,cleanupWarning:e.service.claudeCleanupWarning}:{bound:e.service.bound,blocked:e.service.blocked}),...(p.removing?{removing:true}:{}),...((e.service instanceof Providers?e.service.claudeCleanupPending:e.service.cleanupPending)?{cleanupPending:true}:{})});providers[p.id]=e.poller.states[e.kind];auth[p.id]=e.connections.states[e.kind];
+      const p=e.profile;accounts.push({id:p.id,label:p.label,provider:e.kind,...(e.service instanceof Providers?{bound:e.service.claudeWebBound,blocked:e.service.claudeBlocked,damagedRecord:e.service.claudeDamagedRecord,cleanupWarning:e.service.claudeCleanupWarning}:{bound:e.service.bound,blocked:e.service.blocked,cleanupWarning:e.service.cleanupWarning}),...(p.removing?{removing:true}:{}),...((e.service instanceof Providers?e.service.claudeCleanupPending:e.service.cleanupPending)?{cleanupPending:true}:{})});providers[p.id]=e.poller.states[e.kind];auth[p.id]=e.connections.states[e.kind];
       enabled[p.id]=p.enabled;visible[p.id]=p.visible;reservePercent[p.id]=p.reserve;paceWindows[p.id]=p.window;
     }
     return {accounts,providers,auth,enabled,visible,reservePercent,paceWindows};

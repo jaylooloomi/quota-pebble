@@ -262,3 +262,12 @@ for(const link of ['plain','junction','dir'])test('explicit logout survives thre
     assert.equal(calls,0);assert.equal(fs.readFileSync(file,'utf8'),'null');
   }
 });
+
+test('an unreadable login choice never authorizes local fallback',async t=>{
+  const {Providers}=require('../dist/providers'),root=folder();
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(root,'web-quota.json'));
+  const web=new ClaudeWebSession(root);let reads=0;
+  const service=new Providers({close(){}},()=> 'code_assist',undefined,web,{read:async()=>{reads++;}});
+  await assert.rejects(service.read('claude'),{code:'auth'});assert.equal(reads,0);
+});

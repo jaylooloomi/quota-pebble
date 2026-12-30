@@ -322,13 +322,19 @@ function renderCard(id){
   const cleanup=card.querySelector('.cleanup-note');
   const warning=id==='claude'?state.claudeCleanupWarning:profile?.cleanupWarning;
   cleanup.hidden=!warning&&!blocked&&!pendingCleanup&&!profile?.removing;
-  cleanup.querySelector('p').textContent=blocked||(profile?.removing?'移除未完成，請稍後重試':pendingCleanup?'登入資料待清理':warning||'');
-  cleanup.querySelector('button').hidden=!pendingCleanup||!!blocked||!!profile?.removing;
+  const damagedSwitch=profile?.provider==='gemini'&&!!warning;
+  cleanup.querySelector('p').textContent=blocked||(damagedSwitch?warning:'')||(profile?.removing?'移除未完成，請稍後重試':pendingCleanup?'登入資料待清理':warning||'');
+  cleanup.querySelector('button').hidden=damagedSwitch||!pendingCleanup||!!blocked||!!profile?.removing;
   if(blocked||profile?.removing){
     switchButton.disabled=true;
     for(const control of card.querySelectorAll('.connect-primary,.login'))control.disabled=true;
   }
-  if(profile)card.querySelector('.remove-account').disabled=!!blocked&&!profile.damagedRecord;
+  if(profile){
+    card.querySelector('.remove-account').disabled=!!blocked&&!profile.damagedRecord;
+    const removal=card.querySelector('.remove-confirm p');
+    if(profile.provider==='claude'&&warning&&!removal.hasAttribute('role'))
+      removal.textContent='移除後仍會保留無法確認的舊資料。請關閉程式，在資料目錄的 claude-accounts 中檢查 web-quota，只刪除確認不用的舊資料夾。';
+  }
   const logoutButton=card.querySelector('.account-logout');
   logoutButton.textContent=usesAntigravity?'中斷連接':'登出';
   logoutButton.hidden=usesAntigravity?!s.enabled:id==='gemini'||(!s.reading&&!bound&&!pendingCleanup);

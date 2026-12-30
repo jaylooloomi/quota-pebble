@@ -1,6 +1,6 @@
 import {checkProfilePath} from './profile-path';
 import {BrowserWindow,dialog,session,safeStorage,Session} from 'electron';
-import {readFileSync,writeFileSync,mkdirSync,renameSync,existsSync,unlinkSync} from 'node:fs';
+import {lstatSync,realpathSync,readFileSync,writeFileSync,mkdirSync,renameSync,existsSync,unlinkSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {ClaudeWebQuota} from './claude-web-quota';
@@ -12,6 +12,23 @@ type Binding={version:1;partition:string;org:string;userAgent?:string;chromeDire
 const uuid=/^[a-f0-9-]{36}$/;
 const loginHosts=new Set(['claude.ai','accounts.google.com','appleid.apple.com','auth.anthropic.com','platform.claude.com']);
 export const allowedClaudeLoginUrl=(url:string)=>{try{const u=new URL(url);return u.protocol==='https:'&&loginHosts.has(u.hostname)&&!u.username&&!u.password;}catch{return false;}};
+// A redirected profile may be inspected for a prior sign-out, never opened
+// for login or deletion. Only confirmed absence permits local CLI fallback.
+function redirectedLoginChoice(file:string):'signed-out'|'absent'|'unknown'{
+  try{
+    let parent=path.dirname(file);
+    while(!lstatSync(parent,{throwIfNoEntry:false})){
+      const next=path.dirname(parent);
+      if(next===parent)return 'unknown';
+      parent=next;
+    }
+    const resolved=path.join(realpathSync.native(parent),path.relative(parent,file));
+    const marker=lstatSync(resolved,{throwIfNoEntry:false});
+    if(!marker)return 'absent';
+    if(!marker.isFile()||marker.size>128)return 'unknown';
+    return readFileSync(resolved,'utf8').trim()==='null'?'signed-out':'unknown';
+  }catch{return 'unknown';}
+}
 export class ClaudeWebSession {
   private binding?:Binding;
   private active?:{partition:string;session:Session;source:ClaudeWebQuota;chrome?:ClaudeChromeLogin};
@@ -21,13 +38,21 @@ export class ClaudeWebSession {
   private closed=false;
   /** True after a sign-out, until the next sign-in. */
   signedOut=false;
+  loginChoiceUnknown=false;
   constructor(private root:string,private text:(value:string)=>string=value=>value,private useChrome=true){
     this.file=path.join(root,'web-quota.json');
     try{checkProfilePath(root);mkdirSync(root,{recursive:true,mode:0o700});}
-    catch{this.blocked='登入資料夾無法安全存取，請還原為非連結資料夾後重開';return;}
+    catch{
+      const choice=redirectedLoginChoice(this.file);
+      this.signedOut=choice==='signed-out';
+      this.loginChoiceUnknown=choice==='unknown';
+      this.blocked='登入資料夾無法安全存取，請還原為非連結資料夾後重開';return;
+    }
     let record='web-quota.json';
     try{
-      if(existsSync(this.file)){
+      const marker=lstatSync(this.file,{throwIfNoEntry:false});
+      if(marker){
+        if(!marker.isFile())throw Error();
         const b=JSON.parse(readFileSync(this.file,'utf8'));
         this.signedOut=b===null;
         if(b!==null){
@@ -49,7 +74,7 @@ export class ClaudeWebSession {
           this.retired.set(partition,dir??undefined);
         }
       }
-    }catch{this.damagedRecord=true;this.blocked=record==='web-quota.json'?'web-quota.json 損壞，請還原備份後重開':'web-quota.json.cleanup 損壞，請還原備份後重開';}
+    }catch{this.loginChoiceUnknown=record==='web-quota.json';this.damagedRecord=true;this.blocked=record==='web-quota.json'?'web-quota.json 損壞，請還原備份後重開':'web-quota.json.cleanup 損壞，請還原備份後重開';}
   }
   blocked?:string;
   private unverified:[string,string|null][]=[];

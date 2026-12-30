@@ -1,3 +1,20 @@
+// Install diagnostics in the test main process before creating a renderer.
+if(process.versions.electron){
+  if(!process.argv.includes('--test-mode')||!process.env.QUOTA_TEST_DATA)throw Error('Test isolation required');
+  const {app}=require('electron'),fs=require('node:fs'),path=require('node:path');
+  const name=process.env.QUOTA_NOTCH_LOG;
+  if(!/^\d+-\d+\.jsonl$/.test(name))throw Error('Missing diagnostics');
+  const record=(event,details)=>fs.appendFileSync(path.join('test-results','notch-diagnostics',name),JSON.stringify({event,...details})+'\n');
+  global.notchFailures=[];
+  const gone=({type,reason,exitCode})=>{global.notchFailures.push({type,reason,exitCode});record('process-gone',{type,reason,exitCode});};
+  app.on('render-process-gone',(_event,_contents,details)=>gone(details));
+  app.on('child-process-gone',(_event,details)=>gone(details));
+  process.on('exit',exitCode=>record('main-exit',{exitCode}));
+  record('listening',{});
+  app.getVersion=()=>require('../package.json').version;
+  require('../dist/main');
+  return;
+}
 const { _electron: electron } = require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 (async()=>{
@@ -22,12 +39,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  sampling.unref();
  record('start');
  const launch=async()=>{
-   const instance=await electron.launch({args:['.','--demo','--test-mode','--test-notch'],env:{...process.env,QUOTA_TEST_DATA:dir}});
-   await instance.evaluate(({app})=>{
-     global.notchFailures=[];
-     app.on('render-process-gone',(_event,_contents,{reason,exitCode})=>global.notchFailures.push({reason,exitCode}));
-     app.on('child-process-gone',(_event,{type,reason,exitCode})=>global.notchFailures.push({type,reason,exitCode}));
-   });
+   let instance;
+   try{instance=await electron.launch({args:[__filename,'--demo','--test-mode','--test-notch'],env:{...process.env,QUOTA_TEST_DATA:dir,QUOTA_NOTCH_LOG:path.basename(log)}});}
+   catch(error){
+     const exit=String(error.message).match(/exitCode=(-?\d+|null), signal=([A-Z]+|null)/);
+     record('launch-failed',{exitCode:exit?.[1]??null,signal:exit?.[2]??null});
+     throw error;
+   }
+   instance.process().once('exit',(exitCode,signal)=>record('electron-exit',{exitCode,signal}));
    return instance;
  };
  let app=await launch();
@@ -42,6 +61,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  page.on('crash',()=>record('renderer-crash'));
  page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
  await ready();
+ if(process.argv.includes('--startup-only')){record('startup-only');console.log('Startup only, no notch regression run');return;}
  await app.evaluate(({ipcMain})=>{
    ipcMain.removeHandler('weather');
    ipcMain.handle('weather',(_,city)=>{

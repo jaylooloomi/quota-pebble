@@ -5,7 +5,7 @@ if(process.versions.electron){
   const {Providers}=require('../../dist/providers'),{ProviderError}=require('../../dist/model');
   // Hold both sign-outs past the IPC deadline, without launching either CLI.
   const {CodexAccount,AgyAccount}=require('../../dist/separate-accounts');
-  global.releaseSignOut=[];
+  global.releaseSignOut=[];global.fixtureRequests=0;
   for(const Account of [CodexAccount,AgyAccount]){
     Account.prototype.login=async function(){this.fixtureReads=(this.fixtureReads??0)+1;};
     Account.prototype.logout=async function(){await new Promise(resolve=>global.releaseSignOut.push(resolve));};
@@ -36,6 +36,7 @@ if(process.versions.electron){
   };
   Providers.prototype.hello=async()=>{throw Error('Disabled in fixture');};
   require('../../dist/http').jsonRequest=async url=>{
+    global.fixtureRequests++;
     const account=JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR,'.claude.json'))).oauthAccount;
     if(url.endsWith('/profile')){
       if(account.accountUuid==='offline')throw new ProviderError('network','offline');
@@ -47,7 +48,7 @@ if(process.versions.electron){
   require('../../dist/main');
 }else{
   const {test}=require('node:test'),assert=require('node:assert/strict'),{_electron}=require('playwright');
-  for(const mode of ['empty','damaged','junction','offline-web','switch','separate','timeout','upgrade'])test('isolated Claude startup and account changes: '+mode,async t=>{
+  for(const mode of ['logout','linked-logout','empty','damaged','junction','offline-web','switch','separate','timeout','upgrade'])test('isolated Claude startup and account changes: '+mode,async t=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-account-check-'));
     const config=path.join(dir,'fixture'),web=path.join(dir,'claude-web'),profile=path.join(web,'primary');
     fs.mkdirSync(config);
@@ -58,6 +59,7 @@ if(process.versions.electron){
     login('A');
     const extra='claude-account-'+org,broken='claude-account-'+org.replace(/^1/,'2');
     const accountDir=path.join(dir,'claude-accounts');
+    const damaged=['codex','gemini'].map(kind=>kind+'-account-'+org);
     if(mode==='upgrade'){
       for(const root of [profile,path.join(accountDir,extra,'web-quota')]){
         fs.mkdirSync(path.join(root,org,'chrome-login'),{recursive:true});
@@ -66,19 +68,47 @@ if(process.versions.electron){
       }
       fs.mkdirSync(path.join(accountDir,broken,'web-quota'),{recursive:true});
       fs.writeFileSync(path.join(accountDir,broken,'web-quota','web-quota.json'),'[');
-      fs.writeFileSync(path.join(accountDir,'accounts.json'),JSON.stringify([{id:extra,label:'Legacy'},{id:broken,label:'Damaged'}]));
+      for(const id of damaged){
+        fs.mkdirSync(path.join(accountDir,id));
+        fs.writeFileSync(path.join(accountDir,id,id.startsWith('codex')?'auth.json':'sign-in-switch.json'),'[');
+      }
+      fs.writeFileSync(path.join(accountDir,'accounts.json'),JSON.stringify([{id:extra,label:'Legacy'},{id:broken,label:'Damaged'},...damaged.map(id=>({id,label:id.split('-')[0]}))]));
     }else if(mode==='offline-web'){
       fs.mkdirSync(profile,{recursive:true});
       fs.writeFileSync(path.join(profile,'web-quota.json'),JSON.stringify({version:1,partition:'persist:pebble-claude-web-'+org,org,chromeDirectory:org}));
       fs.mkdirSync(path.join(profile,org,'chrome-login'),{recursive:true});
     }else if(mode==='junction'){
       const outside=path.join(dir,'outside');fs.mkdirSync(outside);fs.symlinkSync(outside,web,'junction');
+    }else if(mode.endsWith('logout')){
+      fs.mkdirSync(profile,{recursive:true});
     }else if(mode!=='switch'&&mode!=='separate'&&mode!=='timeout'){
       fs.mkdirSync(profile,{recursive:true});fs.writeFileSync(path.join(profile,'web-quota.json.cleanup'),mode==='empty'?'':'[');
     }
     fs.writeFileSync(path.join(dir,'preferences.json'),JSON.stringify({compactTaskSummary:false,taskCompletionNotifications:false,morningHelloEnabled:false}));
     const env={...process.env,QUOTA_TEST_DATA:dir,USERPROFILE:dir,HOME:dir,CODEX_HOME:config,CLAUDE_CONFIG_DIR:config};
     delete env.ELECTRON_RUN_AS_NODE;
+    if(mode.endsWith('logout')){
+      fs.writeFileSync(path.join(profile,'web-quota.json'),'null');
+      if(mode==='linked-logout'){
+        const alias=path.join(dir,'linked-settings'),target=path.join(dir,'settings');
+        fs.mkdirSync(target);fs.renameSync(web,path.join(target,'claude-web'));
+        fs.symlinkSync(target,alias,'junction');env.QUOTA_TEST_DATA=alias;
+      }
+      t.after(()=>fs.promises.rm(dir,{recursive:true,force:true,maxRetries:5}));
+      for(let restart=0;restart<3;restart++){
+        const instance=await _electron.launch({args:[__filename,'--test-mode'],env,timeout:15000});
+        try{
+          const page=await instance.firstWindow();
+          await page.waitForFunction(async()=>{
+            const {providers}=await quota.getState();
+            return providers.codex.status==='ready'&&providers.claude.status==='signed_out';
+          },null,{timeout:8000});
+          assert.equal(await page.evaluate(async()=>!!(await quota.getState()).providers.claude.reading),false);
+          assert.equal(await instance.evaluate(()=>global.fixtureRequests),0);
+        }finally{await instance.close();}
+      }
+      return;
+    }
     const app=await _electron.launch({args:[__filename,'--test-mode'],env,timeout:15000});
     t.after(async()=>{await app.close();await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:3});});
     const page=await app.firstWindow({timeout:15000});
@@ -116,9 +146,11 @@ if(process.versions.electron){
         assert.ok(await card.locator('.account-logout').isEnabled());
         assert.equal((await snapshot()).providers[id].reading.windows[0].usedPercent,65);
       }
-      for(const id of [broken,extra]){
+      for(const id of [...damaged,broken,extra]){
         const card=page.locator('.card[data-provider="'+id+'"]');
         await card.locator('.remove-account').click({timeout:5000});
+        if(id===extra)assert.match(await card.locator('.remove-confirm p').textContent(),/claude-accounts.*web-quota/);
+        if(id.startsWith('gemini-'))assert.match(await card.locator('.cleanup-note p').textContent(),/損壞/);
         await card.locator('.remove-confirm button').first().click();
         await card.waitFor({state:'detached',timeout:8000});
         assert.ok(!(await snapshot()).accounts.some(a=>a.id===id));
@@ -147,7 +179,12 @@ if(process.versions.electron){
       assert.equal(await app.evaluate(()=>!!global.codexSignedIn),false);
       await app.evaluate(()=>{global.releaseSignOut.shift()();});
       await page.waitForFunction(async()=> (await quota.getState()).auth.codex?.phase==='ready',null,{timeout:5000});
-      assert.ok(await app.evaluate(()=>global.codexSignedIn));return;
+      assert.ok(await app.evaluate(()=>global.codexSignedIn));
+      assert.equal((await page.evaluate(id=>quota.logout(id),id)).ok,false);
+      await page.evaluate(id=>{window.removal=quota.removeAccount(id);},id);
+      await app.evaluate(()=>{global.releaseSignOut.shift()();});
+      assert.ok((await page.evaluate(()=>window.removal)).ok);
+      assert.ok(!(await snapshot()).accounts.some(a=>a.id===id));return;
     }
     if(mode==='separate'){
       const ids=await page.evaluate(async()=>{

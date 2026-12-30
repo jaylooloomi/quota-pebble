@@ -1,5 +1,5 @@
 import { ChildProcess, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AgyCommand, AgyUsage, checkAgyVersion, findAgy } from './agy-usage';
@@ -132,28 +132,49 @@ export class AgyAccount {
   }
   private setAside(){
     const next=randomUUID(),files=this.logins();
-    this.atomic(this.journal,JSON.stringify({next,previous:files.map(file=>path.basename(file))}));
-    for(const file of files)renameSync(file,file+'.kept');
+    const previous=files.map(file=>path.basename(file)),prior=this.identity()??null;
+    const checksum=this.switchChecksum(next,previous,prior);
+    this.atomic(this.journal,JSON.stringify({next,previous,prior,checksum}));
+    try{for(const file of files)renameSync(file,file+'.kept');}
+    catch{throw new ProviderError('network','Antigravity 登入檔無法移動，請解除鎖定後重試');}
     return next;
+  }
+  cleanupWarning?:string;
+  private switchChecksum(next:string,previous:string[],prior:string|null){
+    return createHash('sha256').update(JSON.stringify([next,previous,prior])).digest('hex');
+  }
+  private corrupt():never{
+    this.cleanupWarning='帳號切換紀錄損壞，請登出後再登入';
+    throw new ProviderError('auth',this.cleanupWarning);
   }
   private recovering=false;
   private settle(){
-    this.cleanupPending=true;
+    this.cleanupPending=true;this.cleanupWarning=undefined;
     this.recovering=true;
     const active=this.logins(),kept=this.files(true);
     if(existsSync(this.journal)){
-      const {next,previous}=JSON.parse(readFileSync(this.journal,'utf8'));
-      if(typeof next!=='string'||!/^[-a-f0-9]{36}$/.test(next)||!Array.isArray(previous)||
-        !previous.every(name=>typeof name==='string'&&/^antigravity-oauth-token(-unified)?$/.test(name)))throw signedOut();
+      let record;
+      try{record=JSON.parse(readFileSync(this.journal,'utf8'));}catch{return this.corrupt();}
+      const {next,previous,prior,checksum}=record??{};
+      if(typeof next!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(next)||!Array.isArray(previous)||
+        previous.length!==new Set(previous).size||
+        !previous.every(name=>typeof name==='string'&&/^antigravity-oauth-token(-unified)?$/.test(name))||
+        kept.some(file=>!previous.includes(path.basename(file).slice(0,-5))))return this.corrupt();
       // The atomic identity rename is the commit point. Until then, restore
       // every original file, including a partially completed set-aside.
       const current=existsSync(this.identityFile)?readFileSync(this.identityFile,'utf8'):undefined;
+      const verified=checksum!==undefined&&checksum===this.switchChecksum(next,previous,prior);
+      if((checksum!==undefined||prior!==undefined)&&(!verified||current!==next&&(current??null)!==prior))return this.corrupt();
       if(current===next){
-        if(!active.length)throw signedOut();
+        if(!active.length)return this.corrupt();
         this.recovering=false;
         for(const file of kept)rmSync(file,{force:true});
       }else{
-        for(const file of active)if(!previous.includes(path.basename(file)))rmSync(file,{force:true});
+        const originals=new Set([...active,...kept.map(file=>file.slice(0,-5))].map(file=>path.basename(file)));
+        if(previous.some(name=>!originals.has(name)))return this.corrupt();
+        const added=active.filter(file=>!previous.includes(path.basename(file)));
+        if(!verified&&added.length)return this.corrupt();
+        for(const file of added)rmSync(file,{force:true});
         for(const file of kept)renameSync(file,file.slice(0,-5));
       }
       rmSync(this.journal,{force:true});
@@ -162,7 +183,8 @@ export class AgyAccount {
       // under a fresh history identity when both generations are present.
       if(active.length){
         this.atomic(this.identityFile,randomUUID());
-        for(const file of active)if(!kept.includes(file+'.kept'))rmSync(file,{force:true});
+        // A legacy switch may have stopped halfway through moving two files.
+        // Keep unpaired originals, including files already restored on an earlier run.
       }
       for(const file of kept)renameSync(file,file.slice(0,-5));
     }
@@ -190,7 +212,7 @@ export class AgyAccount {
         await checkAgyVersion(command);
         if (stopped) throw stopped;
         if(this.cleanupPending){
-          try{this.settle();}catch{throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');}
+          try{this.settle();}catch(error){if(error instanceof ProviderError)throw error;throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');}
         }
         let committed=false;
         try {
@@ -251,7 +273,7 @@ export class AgyAccount {
       // Delete backups first. Otherwise a restart could restore a retired login.
       for(const file of [...this.files(true),...this.logins()])rmSync(file,{force:true});
       rmSync(this.journal,{force:true});
-      this.cleanupPending=false;this.recovering=false;
+      this.cleanupPending=false;this.recovering=false;this.cleanupWarning=undefined;
     });
   }
   // Resolves once agy is gone, so that it cannot write into a folder that is being removed.

@@ -105,3 +105,10 @@ export function parseGemini(data: any, plan: string | null = null): Reading {
   if (!windows.length) throw new ProviderError('schema', 'Gemini 尚未提供可辨識的模型配額');
   return { provider: 'gemini', plan, windows, source: 'Gemini CLI / Code Assist · 非 Gemini 網頁版' };
 }
+
+export function quotaWarningDue(warned:Map<string,string>,card:string,identity:string|undefined,window:QuotaWindow){
+  const key=JSON.stringify([card,identity??'',window.id]),reset=window.resetsAt??'unknown';
+  if(window.usedPercent<85)warned.delete(key);
+  if(!(window.usedPercent>=90)||warned.get(key)===reset)return false;
+  warned.set(key,reset);return true;
+}

@@ -213,3 +213,39 @@ test('identity rename failure restores previous Antigravity login and identity',
   const reading=await agy(home).read('gemini');assert.equal(reading.identityKey,old);
   assert.equal(Math.round(reading.windows[0].usedPercent),15);
 });
+
+test('legacy partial switch preserves both files across restarts in either order',async t=>{
+  for(const reverse of [false,true]){
+    const home=temp();t.after(()=>remove(home));
+    const one=token(home),two=one+'-unified';fs.mkdirSync(path.dirname(one),{recursive:true});
+    fs.writeFileSync(one+(reverse?'':'.kept'),'15');fs.writeFileSync(two+(reverse?'.kept':''),'25');
+    for(let i=0;i<2;i++){
+      assert.equal(agy(home).cleanupPending,false);
+      assert.ok(fs.readFileSync(one,'utf8')==='15'&&fs.readFileSync(two,'utf8')==='25');
+    }
+  }
+});
+test('damaged or contradictory switch records preserve logins and explain recovery',async t=>{
+  for(const variant of ['syntax','unexpected','edited']){
+    const home=temp();t.after(()=>remove(home));
+    const file=token(home),journal=path.join(home,'sign-in-switch.json');
+    fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,'15');
+    if(variant==='edited')agy(home).setAside();
+    const record=variant==='edited'?JSON.parse(fs.readFileSync(journal,'utf8')):{previous:[]};
+    record.next=require('node:crypto').randomUUID();
+    fs.writeFileSync(journal,variant==='syntax'?'[':JSON.stringify(record));
+    const account=agy(home);
+    assert.ok(account.cleanupPending);assert.match(account.cleanupWarning,/損壞/);
+    await assert.rejects(signIn(account,'25'),/損壞/);
+    assert.ok(fs.readFileSync(file+(variant==='edited'?'.kept':''),'utf8')==='15');
+    await account.logout('gemini');assert.ok(!fs.existsSync(journal));
+  }
+});
+test('locked Antigravity login gives actionable message and preserves the original',async t=>{
+  const home=temp();t.after(()=>remove(home));const file=token(home);
+  fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,'15');
+  const rename=fs.renameSync;
+  t.mock.method(fs,'renameSync',(from,to)=>{if(from===file)throw Object.assign(Error(),{code:'EBUSY'});return rename(from,to);});
+  await assert.rejects(signIn(agy(home),'25'),/解除鎖定/);
+  assert.ok(fs.readFileSync(file,'utf8')==='15');
+});
