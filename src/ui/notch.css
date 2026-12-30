@@ -122,3 +122,17 @@
 /* Keep the settings actions visible on short work areas in all four locales. */
 .language-notch-row {display:flex;align-items:center;gap:18px}
 .settings .language-notch-row label {flex:1;flex-wrap:nowrap;padding:3px 0}
+@media(max-width:700px){
+  #notch nav {gap:3px;padding-inline:0}
+  #notch .mode {position:absolute;top:9px;left:8px}
+  #notch .mode+button {margin-left:auto}
+  #notch nav>button {padding-inline:3px;gap:4px}
+  #notch .service {grid-template-columns:37% repeat(2,minmax(0,1fr));padding:0 8px;column-gap:6px}
+  #notch .service header {column-gap:4px}
+  #notch .service p {grid-column:1/-1;font-size:10px}
+  #notch .window {row-gap:0;column-gap:5px;line-height:15px}
+  #notch .window>span {grid-column:1/-1;font-size:11px}
+  #notch .window b {grid-column:2;grid-row:2;font-size:12px}
+  #notch .window .meter {grid-column:1;grid-row:2;align-self:center}
+  #notch .window small {font-size:9.5px;line-height:13px}
+}

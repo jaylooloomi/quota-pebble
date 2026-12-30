@@ -11,7 +11,11 @@
   // `keep` is the window the suggestion is about; it always gets a row.
   function pickWindows(id,windows,keep){
     const claude=/^claude(-account-|$)/.test(id)&&windows.some(w=>/^seven_day_/.test(w.id));
-    if(claude){const main=windows.filter(w=>['five_hour','seven_day'].includes(w.id));return main.length?main:windows.slice(0,1);}
+    if(claude){
+      const main=windows.filter(w=>['five_hour','seven_day'].includes(w.id));
+      if(windows.includes(keep)&&!main.includes(keep))return [...main.slice(0,1),keep];
+      return main.length?main:windows.slice(0,1);
+    }
     const byUse=(a,b)=>b.usedPercent-a.usedPercent,ranked=[...windows].sort((a,b)=>(b===keep)-(a===keep)||byUse(a,b));
     const most=ranked.slice(0,2).sort(byUse);
     return windows.some(w=>w.group)?most:windows.filter(w=>most.includes(w));

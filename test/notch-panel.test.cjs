@@ -37,3 +37,10 @@ test('task numbers appear only when there is current evidence of work',()=>{
   assert.deepEqual(taskSummary(tasks(1,3,{liveCoverage:false}),'zh-TW'),[]);
   for(const none of [undefined,null,{liveCoverage:true}])assert.deepEqual(taskSummary(none,'zh-TW'),[]);
 });
+test('Claude shows the selected model limit even when exhausted',()=>{
+  for(const id of ['claude','claude-account-2'])for(const used of [5,100]){
+    const limits=[w('five_hour',20),w('seven_day',40),w('seven_day_opus',used)];
+    assert.deepEqual(ids(pickWindows(id,limits,limits[2])),['five_hour','seven_day_opus']);
+    assert.deepEqual(ids(pickWindows(id,limits,limits[1])),['five_hour','seven_day']);
+  }
+});
