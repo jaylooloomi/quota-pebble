@@ -210,7 +210,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
      await show({locale,paceWindows:{claude:'seven_day_fable'}});
      const key='quota-long-'+width+'-'+locale;
      assert.equal(await page.evaluate(()=>innerWidth),width);
-     await page.screenshot({path:path.join(dir,key+'.png')});
+     await page.screenshot({path:path.join(dir,key+'.png'),clip:{x:0,y:0,width,height:430}});
      const labels=board.locator('.window>span');
      assert.equal(await labels.count(),6,key);
      assert.deepEqual(await labels.evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth||

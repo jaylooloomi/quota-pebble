@@ -183,23 +183,27 @@
 /* Keep the settings actions visible on short work areas in all four locales. */
 .language-notch-row {display:flex;align-items:center;gap:18px}
 .settings .language-notch-row label {flex:1;flex-wrap:nowrap;padding:3px 0}
-@media(max-width:760px){
+@media(max-width:700px){
   #notch nav .tasks {display:none}
   #notch .pages button {width:62px;font-size:11.5px}
   #notch .fold {width:46px}
   #notch .service {grid-template-columns:32% minmax(0,1fr) 28px;padding:0 6px 0 20px;column-gap:6px}
   #notch .service .grip {left:2px}
   #notch .service header {column-gap:4px}
-  #notch .service p {font-size:10px}
+  #notch .service header p {font-size:10px}
+  #notch .service header .advice {grid-column:1/-1;white-space:normal;line-height:12px}
   #notch .windows {column-gap:8px}
   #notch .actions {flex-direction:column;align-items:center}
-  #notch .window {row-gap:0;column-gap:5px;line-height:15px}
-  #notch .window:not(.pace)>span {grid-column:1/-1;font-size:11px;white-space:normal;line-height:15px;text-wrap:balance}
-  #notch .window:not(.pace) b {grid-column:2;grid-row:2;font-size:12px}
-  #notch .window:not(.pace) .meter {grid-column:1;grid-row:2;align-self:center}
   #notch .window small {font-size:9.5px;line-height:13px}
   #notch .window small span:nth-child(2) {display:none}
   #notch :is(.cards,#feed-sources) {grid-template-columns:minmax(0,1fr)}
   #notch #pace-details:not([hidden]) {display:block}
   #notch .settings {columns:1}
+}
+@media(max-width:760px){
+  #notch .quota-board.tight {grid-auto-rows:minmax(48px,1fr)}
+  #notch .window {row-gap:0;column-gap:5px;line-height:15px}
+  #notch .window:not(.pace)>span {grid-column:1/-1;font-size:11px;white-space:normal;line-height:15px;text-wrap:balance}
+  #notch .window:not(.pace) b {grid-column:2;grid-row:2;font-size:12px}
+  #notch .window:not(.pace) .meter {grid-column:1;grid-row:2;align-self:center}
 }
