@@ -158,7 +158,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const expand=async()=>{
    // The away class is set before the previous panel has finished folding.
    await page.waitForFunction(()=>!document.querySelector('#notch').getAnimations().length);
-   await move(390,4);await page.waitForSelector('#notch:not(.away)');
+   await page.mouse.move(2,312);
+   await page.mouse.move(390,4);
+   await page.waitForSelector('#notch:not(.away)');
    await page.waitForFunction(()=>!document.querySelector('#notch').getAnimations().length);
    await page.locator('#notch .peek').click();await page.waitForSelector('#notch.wide');
  };
