@@ -183,13 +183,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.deepEqual(await page.locator('#notch nav .task').allTextContents(),['等待 1*','執行中 3*']);
  await shot('quota');
  const narrow=await page.context().newCDPSession(page);
- await narrow.send('Emulation.setDeviceMetricsOverride',{width:440,height:318,deviceScaleFactor:1,mobile:false});
+ await narrow.send('Emulation.setDeviceMetricsOverride',{width:440,height:680,deviceScaleFactor:1,mobile:false});
  await page.waitForTimeout(450);
  for(const locale of ['zh-TW','en','ko','ja']){
    await show({locale});
    assert.equal(await page.evaluate(()=>innerWidth),440);
    await page.screenshot({path:path.join(dir,'quota-440-'+locale+'.png')});
-   assert.deepEqual(await page.locator('#notch .mode,#notch .window>span,#notch .window small').evaluateAll(nodes=>
+   assert.deepEqual(await page.locator('#notch nav button,#notch .tools button,#notch .window>span,#notch .window small span').evaluateAll(nodes=>
      nodes.filter(n=>n.scrollWidth>n.clientWidth).map(n=>[n.textContent,n.scrollWidth,n.clientWidth])),[],locale);
  }
  const opusWindows=['five_hour','seven_day','seven_day_opus'].map((id,i)=>({
