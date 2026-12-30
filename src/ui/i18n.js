@@ -2,6 +2,11 @@
   'use strict';
   const locales=['zh-TW','en','ja','ko'];
   const rows=[
+    ['登入資料待清理','Cleanup pending','ログイン情報の削除待ち','로그인 데이터 삭제 대기'],
+    ['無法確認 Claude Code 帳號，請重新確認登入','Unable to verify the Claude Code account. Check your sign-in.','Claude Code アカウントを確認できません。ログインを確認してください。','Claude Code 계정을 확인할 수 없습니다. 로그인을 확인하세요.'],
+    ['Claude 帳號已變更，請重新登入','Claude account changed. Sign in again.','Claude アカウントが変わりました。再ログインしてください。','Claude 계정이 변경되었습니다. 다시 로그인하세요.'],
+    ['Codex app-server 已關閉，稍後會自動重試','Codex app-server closed. Retrying shortly.','Codex app-server が終了しました。まもなく再試行します。','Codex app-server가 종료되었습니다. 잠시 후 다시 시도합니다.'],
+    ['移除未完成，請稍後重試','Removal failed. Please retry.','削除できませんでした。再試行してください。','제거하지 못했습니다. 다시 시도하세요.'],
     ['請在 Chrome 登入 Claude；完成後會自動關閉專用視窗並同步配額。若未自動關閉，可手動關窗。','Sign in to Claude in Chrome. The dedicated window closes automatically before quota sync. If it stays open, close it manually.','Chrome で Claude にログインすると専用画面を自動で閉じて同期します。閉じない場合は手動で閉じてください。','Chrome에서 Claude에 로그인하면 전용 창이 자동으로 닫히고 동기화됩니다. 닫히지 않으면 직접 닫으세요.'],
     ['沿用 Claude Code 的登入；過期時改用同一帳號的 Chrome 登入。每 15 分鐘更新配額。','Uses your Claude Code sign-in, or the Chrome sign-in of the same account when that has expired. Quota refreshes every 15 minutes.','Claude Code のログインを使い、期限切れのときは同じアカウントの Chrome ログインを使います。使用量は15分ごとに更新します。','Claude Code 로그인을 사용하고, 만료되면 같은 계정의 Chrome 로그인을 사용합니다. 할당량은 15분마다 업데이트됩니다.'],
     ['Claude Code 登入已過期，下次使用 Claude Code 時會自動更新','Claude Code sign-in has expired. It updates the next time you use Claude Code.','Claude Code のログインが期限切れです。次に Claude Code を使うと更新されます。','Claude Code 로그인이 만료되었습니다. 다음에 Claude Code를 사용하면 업데이트됩니다.'],

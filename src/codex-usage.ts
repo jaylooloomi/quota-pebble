@@ -33,7 +33,7 @@ export class CodexUsage {
       if (!(error instanceof ProviderError) || error.code !== 'network') throw error;
       const reading = await this.direct();
       if (!reading) throw error;
-      return reading;
+      return {...reading,via:'ChatGPT · Codex usage API'};
     }
   }
   private async direct(): Promise<Reading | null> {

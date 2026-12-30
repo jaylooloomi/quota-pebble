@@ -10,6 +10,10 @@ test('Codex app-server handshake precedes quota queries and concurrent replies m
     await assert.rejects(rpc.call('fail'), { code: 'network' });
   } finally { rpc.close(); }
 });
+test('immediate standalone exit is a network failure eligible for fallback',async()=>{
+  const rpc=new CodexRpc(()=>({file:process.execPath,args:['-e','process.exit(0)']}));
+  try{await assert.rejects(rpc.call('account/read'),{code:'network'});}finally{rpc.close();}
+});
 test('missing Codex process rejects pending requests without crashing', async () => {
   const rpc = new CodexRpc(() => ({ file: 'nonexistent-quota-island-cli-123', args: [] }));
   await assert.rejects(rpc.call('account/read'), { code: 'missing_cli' }); rpc.close();

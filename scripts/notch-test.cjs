@@ -204,6 +204,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.match(await claudeRow.locator('.window').last().innerText(),/Opus.*\s+0%/);
  assert.match(await claudeRow.locator('.advice').innerText(),/ 0%$/);
  await page.screenshot({path:path.join(dir,'quota-440-opus.png')});
+ await app.evaluate(()=>{for(const w of global.testProviders.claude.reading.windows)w.resetsAt=new Date(Date.now()-1000).toISOString();});
+ await show({paceWindows:{claude:'seven_day_opus'}});
+ for(const value of await claudeRow.locator('.window').allInnerTexts())assert.match(value,/100%/);
  await app.evaluate(()=>{global.testProviders=undefined;});
  await narrow.send('Emulation.clearDeviceMetricsOverride');await narrow.detach();await show({paceWindows:{claude:'seven_day'}});
  await show({enabled:{claude:false},visible:{codex:false}});

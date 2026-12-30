@@ -149,7 +149,11 @@ function makeCards(){
       remove.addEventListener('click',()=>{card.querySelector('.remove-confirm').hidden=false;});
       const confirm=document.createElement('div');confirm.className='remove-confirm';confirm.hidden=true;
       const note=document.createElement('p');note.textContent='只移除此獨立帳號，不影響其他帳號。';
-      const yes=document.createElement('button');yes.textContent='確認移除';yes.addEventListener('click',async()=>{await api.removeAccount(id);if(activeDetail===id)activeDetail=null;if(paceDetailsProvider===id)paceDetailsProvider=null;render(await api.getState());});
+      const yes=document.createElement('button');yes.textContent='確認移除';yes.addEventListener('click',async()=>{yes.disabled=true;
+        try{const result=await api.removeAccount(id);if(!result?.ok)throw new Error();}
+        catch{note.setAttribute('role','alert');note.textContent=paceText('移除未完成，請稍後重試');return;}
+        finally{yes.disabled=false;}
+        if(activeDetail===id)activeDetail=null;if(paceDetailsProvider===id)paceDetailsProvider=null;render(await api.getState());});
       const no=document.createElement('button');no.textContent='取消';no.addEventListener('click',()=>{confirm.hidden=true;});confirm.append(note,yes,no);card.querySelector('.account-actions').append(remove,confirm);
     }
     const heading=card.querySelector('.card-heading');heading.title='拖曳調整卡片順序';enableReorder(heading,id,card);
@@ -170,13 +174,15 @@ function makeCards(){
         if(!result.ok){state.auth[id]={pending:false,phase:'error',message:result.message};render(state);}
       }else startLogin(id);
     });
-    card.querySelector('.account-logout').addEventListener('click',async()=>{if(id==='gemini'&&state.settings.googleSource==='antigravity'){await api.antigravityAccount('disconnect');render(await api.getState());return;}confirmLogout=id;render(state);});
+    card.querySelector('.account-logout').addEventListener('click',async()=>{if(id==='gemini'&&state.settings.googleSource==='antigravity'){await api.antigravityAccount('disconnect');render(await api.getState());return;}const note=card.querySelector('.logout-confirm p');note.removeAttribute('role');
+      note.textContent=paceText(isExtra(id)?'只登出此獨立帳號，不影響其他帳號。':'登出也會影響本機官方 CLI，確定繼續？');confirmLogout=id;render(state);});
     card.querySelector('.cancel-logout').addEventListener('click',()=>{confirmLogout=null;render(state);});
     card.querySelector('.confirm-logout').addEventListener('click',async()=>{
       logoutBusy=id;render(state);
       let result;
       try{result=await api.logout(id);}catch{result={ok:false,message:'登出未完成，請稍後重試'};}
-      finally{logoutBusy=null;confirmLogout=null;const next=await api.getState();if(!result?.ok){next.auth[id]={pending:false,phase:'error',message:result?.message};activeDetail=id;}render(next);}
+      finally{logoutBusy=null;confirmLogout=null;const next=await api.getState();if(!result?.ok){activeDetail=null;confirmLogout=id;
+        const note=card.querySelector('.logout-confirm p');note.setAttribute('role','alert');note.textContent=paceText(result.message||'登出未完成，請稍後重試');}render(next);}
     });
     card.querySelector('.cancel-login').addEventListener('click',()=>api.cancelLogin(id));
     card.querySelector('.provider-link').addEventListener('click',()=>api.openProvider(baseId(id)));
@@ -283,9 +289,16 @@ function renderCard(id){
   const accountActions=card.querySelector('.account-actions');accountActions.hidden=currentView!=='accounts'||activeDetail===id;
   const switchButton=card.querySelector('.account-switch');switchButton.textContent=auth?.pending?(auth.phase==='web_login'?'繼續登入':'查看登入進度'):usesAntigravity?'切換帳號':ready(s)?'切換帳號':'登入帳號';
   switchButton.disabled=logoutBusy===id||(!auth?.pending&&!s.enabled&&!usesAntigravity&&!isExtra(id));
-  const logoutButton=card.querySelector('.account-logout');logoutButton.textContent=usesAntigravity?'中斷連接':'登出';logoutButton.hidden=usesAntigravity?!s.enabled:id==='gemini'||!s.reading;logoutButton.disabled=!!auth?.pending||logoutBusy===id;
+  const profile=state.accounts?.find(a=>a.id===id);
+  const pendingCleanup=id==='claude'?state.claudeCleanupPending:profile?.cleanupPending;
+  if(profile?.removing){
+    switchButton.disabled=true;
+    card.querySelector('.status-label').textContent=paceText('移除未完成，請稍後重試');
+  }else if(pendingCleanup||card.querySelector('.logout-confirm [role=alert]')&&confirmLogout===id){
+    card.querySelector('.status-label').textContent=paceText('登入資料待清理');
+  }
+  const logoutButton=card.querySelector('.account-logout');logoutButton.textContent=usesAntigravity?'中斷連接':'登出';logoutButton.hidden=usesAntigravity?!s.enabled:id==='gemini'||(!s.reading&&!pendingCleanup);logoutButton.disabled=!!auth?.pending||logoutBusy===id;
   card.querySelector('.logout-confirm').hidden=confirmLogout!==id;
-  if(isExtra(id))card.querySelector('.logout-confirm p').textContent='只登出此獨立帳號，不影響其他帳號。';
   for(const button of card.querySelectorAll('.logout-confirm button'))button.disabled=logoutBusy===id;
   if(!isExtra(id))renderCompact(id);
 }
@@ -336,7 +349,7 @@ function renderPaceCard(id,windows){
 }
 function renderPaceDetails(){
   if(!paceDetailsProvider)return;
-  const id=paceDetailsProvider,windows=presentation.groupWindows(state.providers[id].reading?.windows??[]),{w,p}=paceData(id,windows);
+  const id=paceDetailsProvider,windows=shownWindows(state.providers[id]),{w,p}=paceData(id,windows);
   $('pace-details-title').textContent=`${id==='gemini'?'Antigravity':names[id]} · 配速詳情`;
   if(isExtra(id)){$('pace-details-title').textContent=`${names[id]} · ${paceText('配速詳情')}`;$('pace-details-title').setAttribute('data-localized-text','');}else $('pace-details-title').removeAttribute('data-localized-text');
   const select=$('pace-window');select.replaceChildren();

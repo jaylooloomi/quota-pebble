@@ -62,3 +62,44 @@ test('removing an account waits for its Chrome before deleting the folder',async
   const accounts=new Accounts(root,d=>{dir=d;return {read:async()=>({}),cancelLogin(){},login:async()=>{},logout:async()=>{},submitCode(){},close:async()=>{await new Promise(r=>setTimeout(r,50));folderAtClose=fs.existsSync(d);}};},async()=>{},()=>{},()=>{});
   await accounts.remove(accounts.add('Extra'));assert.equal(folderAtClose,true);assert.equal(fs.existsSync(dir),false);fs.rmSync(root,{recursive:true,force:true});
 });
+
+test('web identity drift never replaces the saved binding',async()=>{
+  const root=folder({version:1,partition:'persist:pebble-claude-web-'+uuid,org:uuid,identity:'A'});
+  const web=new ClaudeWebSession(root);web.active={source:{read:async()=>({identityKey:'B'})}};
+  await assert.rejects(web.read(),{code:'auth'});assert.equal(new ClaudeWebSession(root).account.identity,'A');
+});
+test('switch, cancel and sign out delete every retired profile',async()=>{
+  const root=folder(),web=new ClaudeWebSession(root);
+  function prepare(){
+    const id=require('node:crypto').randomUUID(),dir=path.join(root,id,'chrome-login');
+    fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,'marker'),'fixture');
+    web.pending={partition:'persist:pebble-claude-web-'+id,chromeDirectory:id,
+      source:{organizations:async()=>[{id:uuid}],read:async()=>({identityKey:id})},
+      session:{cookies:{get:async()=>[],flushStore:async()=>{}}}};
+    return dir;
+  }
+  const a=prepare();await web.login();const b=prepare();await web.login();
+  assert.equal(fs.existsSync(a),false);assert.equal(fs.existsSync(b),true);
+  const c=prepare();await web.cancel();assert.equal(fs.existsSync(c),false);
+  await web.logout();assert.equal(fs.existsSync(b),false);
+});
+test('locked removal and logout retain retry records across restart',async t=>{
+  const {Accounts}=require('../dist/accounts'),root=folder(),create=()=>new Accounts(root,()=>({cancelLogin(){},async close(){}}),async()=>{},()=>{},()=>{});
+  const accounts=create(),id=accounts.add('Fixture');
+  const saved=folder({version:1,partition:'persist:pebble-claude-web-'+uuid,org:uuid,chromeDirectory:uuid});
+  fs.mkdirSync(path.join(saved,uuid,'chrome-login'),{recursive:true});
+  const lock=t.mock.method(require('node:fs/promises'),'rm',async()=>{throw Error('locked');});
+  await assert.rejects(accounts.remove(id));await assert.rejects(new ClaudeWebSession(saved).logout());
+  const retry=create(),web=new ClaudeWebSession(saved);assert.ok(retry.has(id));assert.ok(web.account);
+  assert.ok(fs.existsSync(path.join(saved,'web-quota.json.cleanup')));
+  lock.mock.restore();await retry.remove(id);await web.logout();
+  assert.equal(create().has(id),false);assert.equal(fs.existsSync(path.join(saved,uuid)),false);
+});
+test('a redirected profile and a Chrome User Data descendant are rejected',async()=>{
+  const {deleteChromeProfile,chromeLoginArgs}=require('../dist/claude-chrome-login');
+  const root=folder(),outside=folder();fs.mkdirSync(path.join(outside,'chrome-login'));
+  fs.symlinkSync(outside,path.join(root,uuid),'junction');
+  await assert.rejects(deleteChromeProfile(path.join(root,uuid,'chrome-login')));
+  assert.ok(fs.existsSync(path.join(outside,'chrome-login')));
+  assert.throws(()=>chromeLoginArgs(path.join(root,'Google','Chrome','User Data',uuid,'chrome-login')));
+});

@@ -8,7 +8,8 @@ function home(token='first',expiresAt=Date.now()+3600000){
   const account=(accountUuid,organizationUuid=org)=>fs.writeFileSync(path.join(dir,'.claude.json'),JSON.stringify({oauthAccount:{accountUuid,organizationUuid}}));
   login(token,expiresAt);account('user-1');return {dir,login,account};
 }
-const answers=(...list)=>{const seen=[];const fetcher=async(url,init)=>{seen.push(init.headers.Authorization);const next=list.length>1?list.shift():list[0];return typeof next==='function'?next():new Response(JSON.stringify(next.body??usage),{status:next.status??200,headers:next.headers});};return {seen,fetcher};};
+const answers=(...list)=>{const seen=[];const fetcher=async(url,init)=>{if(url.endsWith('/profile'))return Response.json({account:{uuid:'user-1'},organization:{uuid:org}});
+  seen.push(init.headers.Authorization);const next=list.length>1?list.shift():list[0];return typeof next==='function'?next():new Response(JSON.stringify(next.body??usage),{status:next.status??200,headers:next.headers});};return {seen,fetcher};};
 const make=(h,a,now)=>new ClaudeCodeUsage({directory:()=>h.dir,config:()=>path.join(h.dir,'.claude.json')},a.fetcher,now,()=>0);
 test('the Claude Code login gives the quota and the same identity as the web login',async()=>{
   const reading=await make(home(),answers({})).read();
@@ -58,4 +59,23 @@ test('a web login of another account is never mixed with Claude Code',async()=>{
 test('signing out is remembered, so Claude Code does not bring the card back',async()=>{
   const c=code(reading(key)),web=stub(undefined,new ProviderError('auth','signed out'));web.signedOut=true;
   await assert.rejects(service(c,web).read('claude'),e=>e.message==='signed out');assert.equal(c.calls,0);
+});
+
+test('a credential swap during the usage request discards the response',async()=>{
+  const h=home(),a=answers(()=>{h.login('replacement');return Response.json(usage);});
+  await assert.rejects(make(h,a).read(),{code:'network'});
+});
+test('stable config B cannot label credentials A or an unknown profile',async()=>{
+  const h=home(),a=answers({});h.account('user-2');
+  await assert.rejects(make(h,a).read(),{code:'waiting'});assert.equal(a.seen.length,0);
+  await assert.rejects(make(h,{fetcher:async()=>Response.json({})}).read(),{code:'waiting'});
+  const web=stub({org,identity:key},reading(key));
+  assert.equal((await service(code(reading('other')),web).read('claude')).identityKey,key);
+});
+test('web fallback cooldown survives poller restart',async()=>{
+  const {Poller}=require('../dist/poller'),web=stub({org,identity:key},new ProviderError('rate_limit','wait',3600000));
+  const create=now=>new Poller(id=>service(code(new ProviderError('waiting','expired')),web).read(id),()=>{},()=>now);
+  const first=create(100000);await first.refresh('claude');
+  const next=create(110000);next.restoreRateLimits(JSON.parse(JSON.stringify(first.rateLimits())));
+  await next.refresh('claude',true);assert.equal(web.reads,1);assert.equal(next.states.claude.nextPollAt,3700000);
 });

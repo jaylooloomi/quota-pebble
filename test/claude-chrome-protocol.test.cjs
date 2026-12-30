@@ -21,7 +21,7 @@ async function fakeChrome(run,overrides={}){
     server.on('listening',()=>fs.writeFileSync(path.join(directory,'DevToolsActivePort'),server.address().port+'\n/devtools/browser/abc-1'));
     server.on('connection',socket=>socket.on('message',bytes=>{
       const {id,method,params}=JSON.parse(bytes);calls.push({method,params});
-      const reply={'Browser.getVersion':{userAgent:'Mozilla HeadlessChrome/150'},'Target.getTargets':{targetInfos:[{type:'page',url:'about:blank',targetId:'t'}]},'Target.attachToTarget':{sessionId:'s'},
+      const reply={'Browser.getBrowserCommandLine':{arguments:args},'Browser.getVersion':{userAgent:'Mozilla HeadlessChrome/150'},'Target.getTargets':{targetInfos:[{type:'page',url:'about:blank',targetId:'t'}]},'Target.attachToTarget':{sessionId:'s'},
         'Network.getCookies':{cookies:[{name:'sessionKey',value:'fixture',domain:'.claude.ai'},{name:'other',value:'x',domain:'example.com'}]},'Page.getFrameTree':{frameTree:{frame:{url:'https://claude.ai/robots.txt'}}},...overrides}[method]??{};
       let result=reply;
       if(method==='Runtime.evaluate'&&!reply.exceptionDetails){const route=params.expression.match(/fetch\("([^"]+)"/)?.[1];result={result:{value:route?{status:route in answers?200:404,headers:{'content-type':'application/json'},body:JSON.stringify(answers[route]??{})}:'https://claude.ai'}};}
@@ -61,3 +61,9 @@ test('a saved web login reads through its own Chrome, and starts it again after 
   children[0].end();await new Promise(resolve=>setTimeout(resolve,50));await web.read();assert.equal(children.length,2);
   await web.close();await assert.rejects(web.read(),{code:'network'});
 }));
+
+test('an unrelated debugging endpoint never receives close or cookie commands',()=>fakeChrome(async({root,calls})=>{
+  const login=new ClaudeChromeLogin(path.join(root,'chrome-login'),true);
+  await assert.rejects(login.start());await login.close();
+  assert.deepEqual(calls.map(c=>c.method),['Browser.getBrowserCommandLine']);
+},{'Browser.getBrowserCommandLine':{arguments:['--headless=new']}}));

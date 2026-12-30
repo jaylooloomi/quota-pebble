@@ -41,16 +41,21 @@ export async function agySignedIn(): Promise<boolean> {
   return false;
 }
 const powershell = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
-const taskkill = (pid: number) => exec(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/T', '/F', '/PID', String(pid)], { windowsHide: true, timeout: 5000 }).catch(() => {});
-// Windows does not end a program's children with it. Only children created while agy ran are
-// ended, because Windows reuses process numbers.
+// Hold the process handle across the final identity check and termination.
 async function endChildren(pid: number, from: number, to: number) {
   if (process.platform !== 'win32') { try { process.kill(-pid, 'SIGKILL'); } catch { /* Nothing left. */ } return; }
-  try {
-    const script = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | ForEach-Object { "$($_.ProcessId) $(([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds())" }`;
-    const { stdout } = await exec(powershell(), ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 10_000 });
-    for (const [, child, created] of stdout.matchAll(/^(\d+) (\d+)/gm)) if (Number(created) >= from - 1000 && Number(created) <= to + 1000) await taskkill(Number(child));
-  } catch { /* The next read tries again. */ }
+  const script = `
+    Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | ForEach-Object {
+      $created = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()
+      if ($created -ge ${from} -and $created -le ${to} -and $_.ExecutablePath) {
+        $proc = Get-Process -Id $_.ProcessId -ErrorAction Stop
+        try {
+          $null = $proc.Handle
+          if ($proc.Path -eq $_.ExecutablePath -and ([DateTimeOffset]$proc.StartTime).ToUnixTimeMilliseconds() -eq $created) { $proc.Kill() }
+        } finally { $proc.Dispose() }
+      }
+    }`;
+  await exec(powershell(), ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 10000 }).catch(()=>{});
 }
 function run(command: AgyCommand, args: string[], timeout: number, cleanUp = true): Promise<Result> {
   return new Promise((resolve, reject) => {
@@ -59,7 +64,12 @@ function run(command: AgyCommand, args: string[], timeout: number, cleanUp = tru
       env: { ...command.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } });
     let stdout = '', stderr = '', failed = false, done = false;
     const pid = child.pid;
-    const stop = () => { failed = true; if (windows && pid) void taskkill(pid); else if (pid) try { process.kill(-pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
+    const stop = () => {
+      if (done || failed) return;
+      failed = true;
+      try { if (windows) child.kill(); else if (pid) process.kill(-pid, 'SIGKILL'); } catch { /* Timeout must settle independently. */ }
+      void finish(null);
+    };
     const timer = setTimeout(stop, timeout);
     child.stdout.setEncoding('utf8').on('data', text => { stdout += text; if (stdout.length > MAX_OUTPUT) stop(); });
     child.stderr.setEncoding('utf8').on('data', text => { stderr = (stderr + text).slice(-MAX_OUTPUT); });
@@ -67,7 +77,8 @@ function run(command: AgyCommand, args: string[], timeout: number, cleanUp = tru
       if (done) return;
       done = true; clearTimeout(timer);
       const ended = Date.now();
-      if (pid && (cleanUp || failed)) await endChildren(pid, started, ended);
+      if (pid && failed && windows) void endChildren(pid, started, ended);
+      else if (pid && cleanUp && !failed) await endChildren(pid, started, ended);
       child.stdout.destroy(); child.stderr.destroy();
       failed ? reject(new ProviderError('network', 'Antigravity 指令沒有回應，稍後會自動重試')) : resolve({ code, stdout, stderr });
     };
