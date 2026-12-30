@@ -3,24 +3,28 @@
  const option=document.getElementById('notch-option'), toggle=document.getElementById('notch-mode');
  const displayOption=document.getElementById('notch-display-option'),displaySelect=document.getElementById('notch-display');
  const root=document.createElement('aside');
- root.id='notch';root.setAttribute('data-localized-text','');root.hidden=true;
+ root.id='notch';root.hidden=true;
  root.innerHTML=`
  <svg class="rim" width="100%" height="100%"><path/></svg>
- <button class="peek"><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="tasks"></span><span class="quotas"></span></button>
+ <button class="peek" data-localized-text><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="tasks"></span><span class="quotas"></span></button>
  <section class="forecast">
- <nav><div class="pages" role="tablist"><button data-page="quota" role="tab" id="notch-tab-quota" aria-controls="notch-quota"></button><button data-page="weather" role="tab" id="notch-tab-weather" aria-controls="notch-weather"></button></div><small class="mode"></small>
- <button data-view="quota"><svg><use href="#i-chart"/></svg></button>
- <button data-view="tasks"><svg><use href="#i-tasks"/></svg><span class="tasks"></span></button>
- <button data-view="messages"><svg><use href="#i-message"/></svg></button>
- <button data-view="settings"><svg><use href="#i-settings"/></svg></button>
- <button class="fold">⌃</button></nav>
- <div class="quota-board" id="notch-quota" role="tabpanel" aria-labelledby="notch-tab-quota"></div>
- <div class="weather-board" id="notch-weather" role="tabpanel" aria-labelledby="notch-tab-weather" aria-live="polite" hidden></div>
- <div class="places" hidden></div>
+ <nav data-localized-text><div class="pages" role="tablist">${['quota','accounts','tasks','messages','weather'].map(name=>`<button data-page="${name}" role="tab" id="notch-tab-${name}" aria-controls="${name==='quota'?'notch-quota':name==='weather'?'notch-weather':'island'}"></button>`).join('')}</div>
+ <span class="tasks"></span>
+ <button class="fold"><svg viewBox="0 0 28 18"><path class="light" d="M6 3.5h16"/><path class="arrow" d="m9 13.5 5-4.5 5 4.5"/></svg></button></nav>
+ <div class="tools" data-localized-text><div class="modes" role="group"><button data-mode="remaining"></button><button data-mode="used"></button><button data-mode="pacing"></button></div><button class="add"></button></div>
+ <button class="back" data-localized-text></button>
+ <div class="quota-board" id="notch-quota" role="tabpanel" aria-labelledby="notch-tab-quota" data-localized-text></div>
+ <div class="sky" data-localized-text>
+ <div class="weather-board" id="notch-weather" role="tabpanel" aria-labelledby="notch-tab-weather" aria-live="polite"></div>
+ <div class="places"></div>
  <form hidden><input maxlength="64" required><button>↵</button><button type="button">×</button><div></div></form>
+ </div>
+ <div class="host"></div>
  </section>`;
  document.body.append(root);
- const q=s=>root.querySelector(s),board=q('.weather-board'),form=q('form'),rim=q('path');
+ const q=s=>root.querySelector(s),board=q('.weather-board'),form=q('.sky form'),rim=q('.rim path'),sheet=q('.forecast');
+ // The panel itself moves in here, so every page keeps all of its functions.
+ const island=document.getElementById('island'),home=island.parentElement;
  const strings={
  'zh-TW':['頂部劉海','天氣','額度','任務','訊息','設定','收合','逐時預報','未來幾天','濕度','風速','體感','搜尋城市','離線','過期','找不到城市','完整面板'],
  en:['Top notch','Weather','Quota','Tasks','Messages','Settings','Collapse','Hourly','Next days','Humidity','Wind','Feels','Search city','Offline','Stale','No cities found','Full panel'],
@@ -48,7 +52,9 @@
  }
  displaySelect.onchange=()=>api.settings({notchDisplay:displaySelect.value});
  let locale,t,active=false,open=false,shown=false,near=false,hit,timer,last=0,seq=0;
- const cities=[['Taipei',25.04,121.56],['Tokyo',35.68,139.69],['Paris',48.86,2.35],['New York',40.71,-74]].map(([name,latitude,longitude])=>({name,latitude,longitude}));
+ const cities=[['Taipei',25.04,121.56,'台北','台北','타이베이'],['Tokyo',35.68,139.69,'東京','東京','도쿄'],['Paris',48.86,2.35,'巴黎','パリ','파리'],['New York',40.71,-74,'紐約','ニューヨーク','뉴욕']]
+   .map(([name,latitude,longitude,zh,ja,ko])=>({name,latitude,longitude,names:{en:name,'zh-TW':zh,ja,ko}}));
+ const cityName=c=>c.names?.[locale]??c.name;
  let city=cities[0];
  try{
    const saved=JSON.parse(localStorage.getItem('notchCity'));
@@ -64,26 +70,36 @@
    if(!cities.includes(c)){if(cities.length===5)cities.pop();cities.push(c);}
    city=c;form.hidden=true;localStorage.setItem('notchCity',JSON.stringify(c));load();
  }
+ // A place the user added is known in the language it was found in; ask once for each other one.
+ async function nameCity(c){
+   const asked=locale;
+   if(c.names?.[asked])return;
+   const found=await api.weather(c.id?{id:c.id,language:asked}:{search:c.name.split(', ')[0],language:asked,near:{latitude:c.latitude,longitude:c.longitude}});
+   if(!found?.length)return;
+   c.id=found[0].id;c.names={...c.names,[asked]:found[0].name};
+   if(city===c)localStorage.setItem('notchCity',JSON.stringify(c));
+   if(locale===asked){places();const title=board.querySelector('strong');if(city===c&&title?.dataset.rest)title.textContent=cityName(c)+title.dataset.rest;}
+ }
  function places(){
    const row=q('.places');row.replaceChildren();
    cities.forEach(c=>{
-     const b=node(row,'button',c.name);b.title=c.name;b.classList.toggle('chosen',city===c);b.onclick=()=>select(c);
+     const b=node(row,'button',cityName(c));b.title=cityName(c);b.classList.toggle('chosen',city===c);b.onclick=()=>select(c);
    });
    const add=node(row,'button','＋');add.title=t[12];add.onclick=()=>{
-     form.hidden=false;form.querySelector('div').replaceChildren();q('input').focus();
+     form.hidden=false;form.querySelector('div').replaceChildren();form.querySelector('input').focus();
    };
    node(row,'small','Weather by Open-Meteo · GeoNames');
  }
  form.querySelector('[type=button]').onclick=()=>form.hidden=true;
  form.onsubmit=async e=>{
    e.preventDefault();
-   const results=form.querySelector('div'),name=q('input').value;
+   const results=form.querySelector('div'),name=form.querySelector('input').value;
    results.textContent='…';
-   const found=await api.weather(name);
-   if(name!==q('input').value)return;
+   const asked=locale,found=await api.weather({search:name,language:asked});
+   if(name!==form.querySelector('input').value)return;
    results.textContent=found?.length?'':found?t[15]:t[13];
    found?.forEach(c=>{
-     const b=node(results,'button',c.name);b.type='button';b.onclick=()=>select(c);
+     const b=node(results,'button',c.name);b.type='button';b.onclick=()=>select({...c,names:{[asked]:c.name}});
    });
  };
  function symbol(code,day=true){
@@ -91,15 +107,16 @@
  }
  const deg=v=>v==null?'—':Math.round(v)+'°';
  async function load(){
-   const request=++seq;last=Date.now();places();board.textContent='…';
-   const result=await api.weather(city);
+   const request=++seq;last=Date.now();places();cities.forEach(nameCity);board.textContent='…';
+   const result=await api.weather({latitude:city.latitude,longitude:city.longitude});
    if(seq!==request)return;
    if(result?.stale)last=0;
-   if(!result){last=0;board.textContent=city.name+' · '+t[13];return;}
+   if(!result){last=0;board.textContent=cityName(city)+' · '+t[13];return;}
    const {current:c,hourly:h,daily:d}=result.data;
    board.replaceChildren();
    const now=node(board,'div','');
-   node(now,'strong',city.name+' · '+c.time.slice(11)+(result.stale?' · '+t[14]:''));
+   const rest=' · '+c.time.slice(11)+(result.stale?' · '+t[14]:'');
+   node(now,'strong',cityName(city)+rest).dataset.rest=rest;
    const temp=node(now,'h2','');node(temp,'span',symbol(c.weather_code,c.is_day));temp.append(' '+deg(c.temperature_2m));
    node(now,'small',t[11]+' '+deg(c.apparent_temperature)+' · '+t[9]+' '+c.relative_humidity_2m+'%');
    node(now,'small',t[10]+' '+Math.round(c.wind_speed_10m)+' km/h');
@@ -159,34 +176,53 @@
    if(!catFrame){catTime=performance.now();catFrame=requestAnimationFrame(drawCat);}
  }
  document.addEventListener('visibilitychange',wakeCat);reduced.addEventListener('change',wakeCat);
- // The two pages of the open notch. It always opens on the quotas.
- let page='quota';
+ // Weather belongs to the notch; the other pages are the views of the panel.
  const pages=[...root.querySelectorAll('[data-page]')];
+ let weather=false,page='';
+ const detail=()=>activeDetail||paceDetailsProvider||UsageTrends.active;
  function setPage(value){
-   page=value;form.hidden=true;
-   pages.forEach(b=>{const on=b.dataset.page===page;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;});
-   q('.quota-board').hidden=q('.mode').hidden=page!=='quota';board.hidden=q('.places').hidden=page!=='weather';
-   if(page==='weather'&&Date.now()-last>600000)load();
+   weather=value==='weather';UsageTrends.close();
+   if(weather){settingsOpen=quotaDetailsOpen=false;activeDetail=paceDetailsProvider=footerPopover=null;render(state);}else setView(value);
  }
+ // Runs before the panel's own listener, so a task never opens behind the weather.
+ api.onTaskFocus(()=>{weather=false;});
+ function back(){
+   UsageTrends.close();activeDetail=paceDetailsProvider=null;quotaDetailsOpen=false;render(state);
+ }
+ // Decides what the open notch shows. Runs after every render of the panel.
+ function layout(){
+   if(settingsOpen||activeDetail)weather=false;
+   const one=detail(),inside=currentView==='quota'&&(one||quotaDetailsOpen);
+   const next=weather?'weather':settingsOpen?'settings':currentView==='quota'&&!inside?'overview':currentView;
+   for(const [id,card] of Object.entries(cardNodes))card.classList.toggle('alone',!!one&&id===one);
+   root.classList.toggle('single',!!one);q('.back').hidden=!inside||settingsOpen||weather;
+   const chosen=weather?'weather':settingsOpen?'':currentView;
+   pages.forEach((b,i)=>{const on=b.dataset.page===chosen;b.setAttribute('aria-selected',String(on));b.tabIndex=on||!chosen&&!i?0:-1;});
+   root.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',document.getElementById('mode-'+b.dataset.mode).getAttribute('aria-pressed')));
+   if(next!==page){page=root.dataset.page=next;form.hidden=true;document.querySelector('.panel-body').scrollTop=0;if(page==='weather'&&Date.now()-last>600000)load();}
+   fit();
+ }
+ // As tall as the page needs, as far as the window allows.
+ function fit(){root.style.height=open?Math.min(sheet.offsetHeight+22,innerHeight-10)+'px':'';}
+ new ResizeObserver(fit).observe(sheet);window.addEventListener('resize',fit);
  pages.forEach((b,i)=>{
    b.onclick=()=>setPage(b.dataset.page);
-   b.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){const other=pages[1-i];setPage(other.dataset.page);other.focus();}};
+   b.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){const other=pages[(i+(e.key==='ArrowRight'?1:pages.length-1))%pages.length];setPage(other.dataset.page);other.focus();}};
  });
+ root.querySelectorAll('.modes button').forEach(b=>b.onclick=()=>document.getElementById('mode-'+b.dataset.mode).click());
+ q('.back').onclick=back;
+ q('.add').onclick=()=>{setPage('accounts');if(document.getElementById('add-account-form').hidden)document.getElementById('add-account-toggle').click();};
  let shownTasks='';
  function tasks(state){
    const parts=NotchPanel.taskSummary(state.tasks,locale),key=JSON.stringify(parts);
    if(key===shownTasks)return;
    shownTasks=key;
-   root.classList.toggle('waiting',parts.some(p=>p.kind==='waiting'));root.classList.toggle('busy',!!parts.length);
+   root.classList.toggle('waiting',parts.some(p=>p.kind==='waiting'));
    root.querySelectorAll('.tasks').forEach(box=>box.replaceChildren(...parts.map(p=>{
      const n=document.createElement('span');n.className='task '+p.kind;n.textContent=p.text;return n;
    })));
  }
- function openPanel(view){
-   setView(view==='settings'?'quota':view);
-   if(view==='settings')document.getElementById('settings-toggle').click();
-   api.expand(true);
- }
+ function openPanel(view){if(view==='settings'){if(!settingsOpen)document.getElementById('settings-toggle').click();}else setPage(view);}
  function fixButton(parent,text,view){const b=node(parent,'button',text);b.className='fix';b.onclick=()=>openPanel(view);}
  let shownServices='';
  // Runs after the panel has rendered and been translated, and uses its own functions for every number and status.
@@ -198,38 +234,49 @@
      const label=w=>translate(w.group?(w.group==='Claude and GPT models'?'Claude／GPT':w.group==='Gemini Models'?'Gemini':w.group)+' · '+w.label.split(' · ').at(-1):QuotaPresentation.windowLabel(w.label));
      const picked=NotchPanel.pickWindows(id,all,paced);
      return {id,base:baseId(id),name:id==='gemini'?(state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'):names[id],
-       note:s.enabled&&s.status==='ready'&&!expired?'':cardNodes[id].querySelector('.status-label').textContent,plan:s.reading?.plan??'',more:all.length-picked.length,busy:s.enabled&&s.status==='loading',
-       windows:picked.map(w=>({label:label(w),value:percent(w)+'%',tone:tone(w),reset:NotchPanel.resetText(w.resetsAt,locale)})),
+       ok:s.enabled&&s.status==='ready'&&!expired,status:cardNodes[id].querySelector('.status-label').textContent,plan:s.reading?.plan??'',more:all.length-picked.length,busy:s.enabled&&s.status==='loading',
+       windows:picked.map(w=>({label:label(w),value:percent(w)+'%',tone:tone(w),reset:NotchPanel.resetText(w.resetsAt,locale),at:NotchPanel.resetTime(w.resetsAt,locale),left:translate(countdown(w.resetsAt))})),
        title:all.map(w=>label(w)+' · '+percent(w)+'%').join('\n'),
-       advice:p?say[p.unit]+' '+paceNumber(p.allowance)+'%':'',basis:p?label(paced)+' · '+say.reserve+' '+paceNumber(p.reserve)+'%':''};
+       advice:p?say[p.unit]+' '+paceNumber(p.allowance)+'%':'',basis:p?label(paced)+' · '+say.reserve+' '+paceNumber(p.reserve)+'%':'',
+       pace:state.settings.pacing&&p?{...p,left:paceNumber(p.remaining)+'%'}:null};
    });
-   const mode=translate(state.settings.remaining?'剩餘額度':'已用額度'),key=JSON.stringify([items,mode,locale]);
+   const key=JSON.stringify([items,locale]);
    if(key===shownServices)return;
-   shownServices=key;q('.mode').textContent=mode;
-   // Six rows fit. With more services the last row says how many are left.
-   const rows=items.length>6?items.slice(0,5):items;
-   q('.quota-board').classList.toggle('tight',items.length>4);
-   q('.quota-board').replaceChildren(...rows.map(item=>{
+   shownServices=key;
+   // The board grows with the number of services.
+   q('.quota-board').classList.toggle('tight',items.length>4);q('.quota-board').style.setProperty('--rows',items.length);
+   q('.quota-board').replaceChildren(...items.map(item=>{
      const card=document.createElement('article'),head=node(card,'header',''),logo=document.createElement('img');
-     card.className='service'+(item.note?' dim':'');card.dataset.provider=item.id;card.title=item.title;
+     card.className='service'+(item.ok?'':' dim');card.dataset.provider=item.id;card.title=item.title;
+     const grip=node(card,'button','⠿');grip.className='grip';grip.title=translate('拖曳調整卡片順序');grip.setAttribute('aria-label',item.name+' · '+grip.title);enableReorder(grip,item.id,card);
+     grip.onkeydown=e=>{const target=e.altKey&&items[items.findIndex(x=>x.id===item.id)+(e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:NaN)];if(target){e.preventDefault();moveProvider(item.id,target.id);render(state);q('.service[data-provider="'+item.id+'"] .grip')?.focus();}};
      logo.src='icons/'+item.base+'.svg';logo.alt='';head.append(logo);
      const name=node(head,'div','');name.className='name';node(name,'h3',item.name).title=item.name;
      if(item.plan){const tier=node(name,'span',item.plan);tier.className='tier';tier.title=item.plan;}
-     if(item.more)node(name,'span','+'+item.more).className='more';
-     if(item.note||item.advice){const line=node(head,'p',item.note||item.advice);line.className=item.note?'note':'advice';line.title=item.note||item.basis;}
-     item.windows.forEach(w=>{
-       const row=node(card,'div','');row.className='window '+w.tone;row.title=w.label+' · '+w.value+'\n'+w.reset;
+     const line=node(head,'p',item.status);line.className=item.ok?'state':'note';line.title=item.status;
+     if(item.ok&&item.advice){const advice=node(head,'p',item.advice);advice.className='advice';advice.title=item.basis;}
+     const area=node(card,'div','');area.className='windows';
+     if(item.pace){
+       const row=node(area,'div','');row.className='window pace';row.title=item.basis;
+       node(row,'span',item.basis);node(row,'b',item.pace.left);
+       const bar=node(row,'div','');bar.className='pace-bar';fillPaceBar(bar,item.pace);
+       const more=node(row,'button',translate('配速詳情 ›'));more.className='link';more.onclick=()=>cardNodes[item.id].querySelector('.pace-link').click();
+     }else item.windows.forEach(w=>{
+       const row=node(area,'div','');row.className='window '+w.tone;row.title=w.label+' · '+w.value+'\n'+w.reset;
        node(row,'span',w.label);node(row,'b',w.value);
        const track=node(row,'div','');track.className='meter';node(track,'i','').style.width=w.value;
-       node(row,'small',w.reset);
+       const reset=node(row,'small','');node(reset,'span',w.at?w.left:w.reset);if(w.at)node(reset,'span',w.at);
      });
-     if(!item.windows.length&&!item.busy)fixButton(card,say.fix,'quota');
+     if(!item.windows.length&&!item.busy)fixButton(area,say.fix,'accounts');
+     const actions=node(card,'div','');actions.className='actions';
+     if(item.windows.length){
+       const card=cardNodes[item.id];
+       if(item.more){const all=node(actions,'button','+'+item.more);all.className='more';all.title=translate('查看所有配額');all.onclick=()=>card.querySelector('.quota-details-link').click();}
+       const trend=node(actions,'button',''),title=card.querySelector('.trend-link').textContent.replace(/[▴▾]/,'').trim();
+       trend.className='trend';trend.title=title;trend.setAttribute('aria-label',title);trend.innerHTML='<svg><use href="#i-chart"/></svg>';trend.onclick=()=>card.querySelector('.trend-link').click();
+     }
      return card;
    }));
-   if(rows.length<items.length){
-     const rest=node(q('.quota-board'),'div','');rest.className='service';
-     node(rest,'span',say.rest(items.length-rows.length)).className='rest';fixButton(rest,say.all,'quota');
-   }
    if(!items.length){
      const empty=node(q('.quota-board'),'div','');empty.className='service none';
      node(empty,'p',translate('所有服務已隱藏，請到設定開啟顯示。'));fixButton(empty,say.fix,'settings');
@@ -266,29 +313,45 @@
    rim.setAttribute('d',`M0 1 Q12 1 12 13 V${h-r} q0 ${r} ${r} ${r} H${w-12-r} q${r} 0 ${r} -${r} V13 Q${w-12} 1 ${w} 1 V-5 H0Z`);
  }
  new ResizeObserver(draw).observe(root);
+ // The compact notch is as wide as what it shows.
+ const peek=q('.peek');new ResizeObserver(()=>root.style.setProperty('--compact',peek.offsetWidth+52+'px')).observe(peek);
  function change(value){
    clearTimeout(timer);
    if(open===value)return;
-   open=value;q('.peek').inert=open||!shown;root.classList.toggle('wide',open);q('.forecast').inert=!open;wakeCat();
-   if(!open){form.hidden=true;q('input').blur();}
-   else setPage('quota');
+   open=value;q('.peek').inert=open||!shown;root.classList.toggle('wide',open);sheet.inert=!open;wakeCat();
+   if(!open){form.hidden=true;if(root.contains(document.activeElement))document.activeElement.blur();}
+   fit();
  }
+ // Opening and closing show at once; `wanted` waits for the main process to agree.
+ let wanted;
+ function ask(value){if(open!==value){wanted=value;change(value);api.expand(value);}}
+ // Never close under a text being typed, an open list, the keyboard or a drag.
+ let pressing=false;
+ const using=()=>pressing||document.hasFocus()&&root.contains(document.activeElement)&&document.activeElement.matches('input:not([type=checkbox]):not([type=range]),select,:focus-visible');
+ const leave=()=>{if(active&&!near&&shown&&!using()){clearTimeout(timer);timer=setTimeout(rest,320);}};
+ root.addEventListener('change',e=>{if(e.target.matches('select:not(:focus-visible)'))e.target.blur();});
+ const release=()=>{if(pressing){pressing=false;take();leave();}};
+ // A scroll bar never reports its release, so it does not count as a press.
+ root.addEventListener('pointerdown',e=>{pressing=e.offsetX<=e.target.clientWidth||!e.target.clientWidth;});
+ for(const type of ['pointerup','pointercancel','dragend','blur'])window.addEventListener(type,release);
+ window.addEventListener('mousemove',e=>{if(!e.buttons)release();});
+ root.addEventListener('focusout',()=>setTimeout(leave));window.addEventListener('blur',leave);
  function pointer(inside){
    if(!active||inside===near)return;
    near=inside;clearTimeout(timer);take();
-   if(!near)timer=setTimeout(rest,320);
+   if(!near)leave();
    else if(!shown)timer=setTimeout(()=>present(true),90); // Ignore a pointer that only passes through.
  }
  // Only the visible notch may receive clicks; while hidden they belong to the window below.
  function take(){
-   const value=active&&shown&&near;
+   const value=active&&shown&&(near||pressing);
    if(value!==hit){hit=value;api.notchHit(hit);}
  }
  function present(value){
    if(value&&!shown)catLife.next(); // Each look shows a different action.
    shown=value;wakeCat();root.classList.toggle('away',!shown);q('.peek').inert=open||!shown;take();
  }
- function rest(){change(false);present(false);}
+ function rest(){ask(false);present(false);}
  function track(x,y){
    if(!active)return;
    const center=innerWidth/2;
@@ -298,32 +361,45 @@
  api.onNotchPointer(point=>point?track(point.x,point.y):pointer(false));
  window.addEventListener('mousemove',e=>track(e.clientX,e.clientY));
  document.documentElement.addEventListener('mouseleave',()=>pointer(false));
- q('.forecast').inert=true;
- q('.peek').onclick=()=>change(true);
+ sheet.inert=true;
+ q('.peek').onclick=()=>{
+   // A sign-in that waits for the user comes back as it was.
+   if(activeDetail&&state.auth[activeDetail]?.pending){weather=settingsOpen=false;render(state);}else setPage('quota');
+   ask(true);
+ };
  q('.fold').onclick=()=>{near=false;clearTimeout(timer);rest();};
- root.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>openPanel(b.dataset.view));
  toggle.onchange=()=>api.settings({notch:toggle.checked});
- setInterval(()=>{if(active&&open&&page==='weather'&&Date.now()-last>=900000)load();},60000);
+ setInterval(()=>{if(active&&open&&weather&&Date.now()-last>=900000)load();},60000);
  window.PebbleNotch={refreshQuotas(state){if(active)quotas(state);},update(state){
    const enabled=state.notchSupported&&state.settings.notch;
    option.hidden=!state.notchSupported;toggle.checked=!!enabled;updateDisplays(state,!!enabled);
    if(locale!==state.settings.locale||!t){
      locale=state.settings.locale;t=strings[locale]??strings.en;
-     option.firstElementChild.textContent=t[0];q('input').placeholder=t[12];
-     pages[0].textContent=t[2];pages[1].textContent=t[1];
-     root.querySelectorAll('nav>button').forEach((b,i)=>b.title=i?t[i+2]:t[16]);
-     last=0;shownTasks='';if(open&&page==='weather')load();
+     option.firstElementChild.textContent=t[0];form.querySelector('input').placeholder=t[12];
+     const say=value=>QuotaI18n.translate(value,locale);
+     [t[2],say('帳號'),t[3],t[4],t[1]].forEach((text,i)=>pages[i].textContent=text);
+     q('.fold').title=t[6];q('.fold').setAttribute('aria-label',t[6]);
+     ['剩餘','已用','配速'].forEach((text,i)=>root.querySelectorAll('.modes button')[i].textContent=say(text));
+     q('.modes').setAttribute('aria-label',say('配額顯示方式'));q('.add').textContent=say('＋ 新增帳號');q('.back').textContent='‹ '+say('返回配額');
+     last=0;shownTasks='';if(open&&weather)load();
    }
-   document.body.classList.toggle('top-panel',!!enabled&&state.expanded);
-   const show=!!enabled&&!state.expanded;
+   const show=!!enabled;
    if(show!==active){
-     active=show;root.hidden=!active;document.body.classList.toggle('notched',active);
-     clearTimeout(timer);near=false;hit=undefined;change(false);present(active);
+     // Sizes measured in one place do not hold in the other.
+     UsageTrends.close();
+     for(const [id,card] of Object.entries(cardNodes)){delete quotaCardHeights[id];card.style.minHeight='';card.style.removeProperty('--trend-base');card.classList.remove('trend-expanded');}
+     pressing=false;active=show;root.hidden=!active;document.body.classList.toggle('notched',active);
+     if(active)q('.host').append(island);else home.prepend(island);
+     clearTimeout(timer);near=false;hit=wanted=undefined;weather=false;change(false);present(active);
      if(active){draw();timer=setTimeout(rest,2000);} // Show where it lives, then get out of the way.
    }
    if(active){
      tick();
      tasks(state);services(state);quotas(state);
+     if(state.expanded===wanted)wanted=undefined;
+     // Opened or closed from elsewhere, such as the tray, a task bubble or a sign-in.
+     if(wanted===undefined&&state.expanded!==open){change(state.expanded);if(open)present(true);else if(!near)timer=setTimeout(rest,320);}
+     layout();
    }
  }};
 })();

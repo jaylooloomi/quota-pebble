@@ -1,10 +1,10 @@
 // What the notch says about quotas and tasks. Numbers come from the panel, so the two never differ.
 (function(root){
   const words={
-    'zh-TW':{waiting:'等待',running:'執行中',inferred:'* 依本機事件推定',reset:t=>t+' 重置',passed:'已重置，等待更新',unknown:'重置時間未提供',day:'今天建議用',hour:'每小時建議用',reserve:'保留',fix:'到面板處理',rest:n=>'還有 '+n+' 個帳號',all:'到面板查看'},
-    en:{waiting:'Waiting',running:'Running',inferred:'* Inferred from local events',reset:t=>'Resets '+t,passed:'Reset, awaiting update',unknown:'Reset time not provided',day:'Suggested today:',hour:'Suggested per hour:',reserve:'Reserve',fix:'Open panel',rest:n=>n+' more accounts',all:'Open panel'},
-    ja:{waiting:'確認待ち',running:'実行中',inferred:'* ローカルイベントから推定',reset:t=>t+' リセット',passed:'リセット済み・更新待ち',unknown:'リセット時刻は未提供',day:'今日の目安',hour:'1時間の目安',reserve:'確保',fix:'パネルを開く',rest:n=>'ほか '+n+' 件のアカウント',all:'パネルで見る'},
-    ko:{waiting:'대기',running:'실행 중',inferred:'* 로컬 이벤트로 추정',reset:t=>t+' 초기화',passed:'초기화됨, 업데이트 대기',unknown:'초기화 시간 미제공',day:'오늘 권장',hour:'시간당 권장',reserve:'예비',fix:'패널 열기',rest:n=>'계정 '+n+'개 더 있음',all:'패널에서 보기'}
+    'zh-TW':{waiting:'等待',running:'執行中',inferred:'* 依本機事件推定',reset:t=>t+' 重置',passed:'已重置，等待更新',unknown:'重置時間未提供',day:'今天建議用',hour:'每小時建議用',reserve:'保留',fix:'前往處理'},
+    en:{waiting:'Waiting',running:'Running',inferred:'* Inferred from local events',reset:t=>'Resets '+t,passed:'Reset, awaiting update',unknown:'Reset time not provided',day:'Suggested today:',hour:'Suggested per hour:',reserve:'Reserve',fix:'Fix this'},
+    ja:{waiting:'確認待ち',running:'実行中',inferred:'* ローカルイベントから推定',reset:t=>t+' リセット',passed:'リセット済み・更新待ち',unknown:'リセット時刻は未提供',day:'今日の目安',hour:'1時間の目安',reserve:'確保',fix:'対処する'},
+    ko:{waiting:'대기',running:'실행 중',inferred:'* 로컬 이벤트로 추정',reset:t=>t+' 초기화',passed:'초기화됨, 업데이트 대기',unknown:'초기화 시간 미제공',day:'오늘 권장',hour:'시간당 권장',reserve:'예비',fix:'해결하기'}
   };
   const text=locale=>words[locale]??words.en;
   // Same choice as the panel card, but never more than two so three services fit side by side.
@@ -20,12 +20,16 @@
     const most=ranked.slice(0,2).sort(byUse);
     return windows.some(w=>w.group)?most:windows.filter(w=>most.includes(w));
   }
+  function clock(at,locale,now){
+    const two=n=>String(n).padStart(2,'0'),time=two(at.getHours())+':'+two(at.getMinutes());
+    return at.toDateString()===new Date(now).toDateString()?time:[at.toLocaleDateString(locale,{month:'numeric',day:'numeric'}),at.toLocaleDateString(locale,{weekday:'short'}),time].join(' ');
+  }
+  // The bare time, for use next to a countdown. Empty when there is nothing to count down to.
+  function resetTime(date,locale,now=Date.now()){const at=new Date(date??NaN);return at>now?clock(at,locale,now):'';}
   function resetText(date,locale,now=Date.now()){
-    const t=text(locale),at=new Date(date??NaN),two=n=>String(n).padStart(2,'0');
+    const t=text(locale),at=new Date(date??NaN);
     if(!Number.isFinite(at.getTime()))return t.unknown;
-    if(at<=now)return t.passed;
-    const time=two(at.getHours())+':'+two(at.getMinutes());
-    return t.reset(at.toDateString()===new Date(now).toDateString()?time:[at.toLocaleDateString(locale,{month:'numeric',day:'numeric'}),at.toLocaleDateString(locale,{weekday:'short'}),time].join(' '));
+    return at<=now?t.passed:t.reset(clock(at,locale,now));
   }
   // Without current evidence there is no number to show; derived states keep their mark.
   function taskSummary(tasks,locale){
@@ -33,6 +37,6 @@
     const t=text(locale),mark=tasks.inferred?'*':'';
     return ['waiting','running'].filter(kind=>tasks.counts?.[kind]>0).map(kind=>({kind,text:t[kind]+' '+tasks.counts[kind]+mark}));
   }
-  const api={text,pickWindows,resetText,taskSummary};
+  const api={text,pickWindows,resetText,resetTime,taskSummary};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.NotchPanel=api;
 })(globalThis);

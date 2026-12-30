@@ -1,5 +1,8 @@
 // Fixed origins only. No device location, account or task data is sent.
 type City={name:string,latitude:number,longitude:number};
+type Place=City&{id:number,country?:string};
+const places='https://geocoding-api.open-meteo.com/v1/';
+const languages=['zh-TW','en','ja','ko'];
 const cache=new Map<string,{at:number,data:any}>();
 async function request(origin:string,params:Record<string,string>){
   const response=await fetch(origin+'?'+new URLSearchParams(params),{signal:AbortSignal.timeout(8000),redirect:'error'});
@@ -8,11 +11,17 @@ async function request(origin:string,params:Record<string,string>){
 }
 export async function weather(input:unknown){
   try{
-    if(typeof input==='string'){
-      const name=input.trim();
-      if(!name||name.length>64)return null;
-      const result=await request('https://geocoding-api.open-meteo.com/v1/search',{name,count:'5'});
-      return (result.results??[]).map(({name,country,latitude,longitude}:City & {country:string})=>({name:name+', '+country,latitude,longitude}));
+    // `search` finds places. `id` names one known place in another language; places saved by
+    // older versions have no id and are recognized by their coordinates.
+    if(input&&typeof input==='object'&&'language' in input){
+      const {search,id,language,near}=input as {search?:unknown,id?:unknown,language:unknown,near?:City};
+      if(!languages.includes(language as string))return null;
+      const known=Number.isSafeInteger(id)&&(id as number)>0,name=typeof search==='string'?search.trim():'';
+      if(!known&&(!name||name.length>64))return null;
+      const found:Place[]=known?[await request(places+'get',{id:String(id),language:language as string})]
+        :(await request(places+'search',{name,count:near?'20':'5',language:language as string})).results??[];
+      return found.filter(p=>p?.name&&(!near||Math.abs(p.latitude-near.latitude)<.01&&Math.abs(p.longitude-near.longitude)<.01))
+        .map(({id,name,country,latitude,longitude})=>({id,name:country?name+', '+country:name,latitude,longitude}));
     }
     const {latitude,longitude}=input as City;
     if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)return null;

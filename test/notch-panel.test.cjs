@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {pickWindows,resetText,taskSummary}=require('../src/ui/notch-panel');
+const {pickWindows,resetText,resetTime,taskSummary}=require('../src/ui/notch-panel');
 const w=(id,usedPercent,more)=>({id,label:id,usedPercent,resetsAt:null,...more}),ids=list=>list.map(x=>x.id);
 test('the quota page shows the same windows as the panel card, two at most',()=>{
   assert.deepEqual(ids(pickWindows('claude',[w('five_hour',10),w('seven_day',20),w('seven_day_opus',90)])),['five_hour','seven_day']);
@@ -24,6 +24,7 @@ test('a reset is a clock time today and a date otherwise',()=>{
   for(const locale of ['ja','ko'])assert.match(resetText(at(2026,11,29,14,5),locale,now),/14:05/);
   assert.equal(resetText(at(2026,11,29,9,0),'zh-TW',now),'已重置，等待更新');
   assert.equal(resetText(at(2026,11,29,10,0),'zh-TW',now),'已重置，等待更新');
+  assert.equal(resetTime(at(2027,0,5,8,11),'zh-TW',now),'1/5 週二 08:11');assert.equal(resetTime(at(2026,11,29,9,0),'zh-TW',now),'');assert.equal(resetTime(null,'en',now),'');
   for(const bad of [null,undefined,'x'])assert.equal(resetText(bad,'zh-TW',now),'重置時間未提供');
 });
 test('task numbers appear only when there is current evidence of work',()=>{
