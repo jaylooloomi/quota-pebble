@@ -246,7 +246,7 @@
      const position=button.querySelector('#claude-account-count')?.textContent;
      const service=names[button.dataset.provider]+(position?' '+position:'');
      const label=account?service+' · '+account.label:service;
-     return {id:button.dataset.provider,label,text,known,status:value.textContent};
+     return {id:button.dataset.provider,label,text,known,status:QuotaI18n.translate(value.textContent,locale)};
    });
    const working=NotchPanel.taskSummary(state.tasks,locale).map(p=>p.text);
    if(working.length&&state.tasks.inferred)working.push(NotchPanel.text(locale).inferred);
