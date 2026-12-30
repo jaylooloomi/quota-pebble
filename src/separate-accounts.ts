@@ -48,6 +48,7 @@ export class CodexAccount {
   }
   async login(_id: ProviderId, open: Open): Promise<void> {
     if (this.signingIn) throw new ProviderError('auth', '登入正在進行中');
+    checkProfilePath(this.home);
     const signingIn = this.signingIn = new AbortController();
     try { await this.using(() => codexLogin(this.rpc, open, signingIn.signal)); } finally { this.signingIn = null; }
   }
@@ -109,7 +110,10 @@ export class AgyAccount {
   private get store() { return path.join(this.home, '.gemini', 'antigravity-cli'); }
   private files(kept: boolean): string[] {
     checkProfilePath(this.store);
-    try { return readdirSync(this.store).filter(name => /^antigravity-oauth-token(-unified)?(\.kept)?$/.test(name) && name.endsWith('.kept') === kept).map(name => path.join(this.store, name)); } catch { return []; }
+    try { return readdirSync(this.store).filter(name => /^antigravity-oauth-token(-unified)?(\.kept)?$/.test(name) && name.endsWith('.kept') === kept).map(name => path.join(this.store, name)); } catch(error) {
+      if((error as NodeJS.ErrnoException).code==='ENOENT')return [];
+      throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');
+    }
   }
   cleanupPending=false;
   async retryCleanup(){await this.alone(async()=>this.settle());}
@@ -146,13 +150,20 @@ export class AgyAccount {
         if (!command) throw new ProviderError('missing_cli', '找不到 Antigravity 指令，請先安裝 agy');
         await checkAgyVersion(command);
         if (stopped) throw stopped;
+        if(this.cleanupPending){
+          try{this.settle();}catch{throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');}
+        }
+        let committed=false;
         try {
-          if(this.cleanupPending)this.settle();
           this.setAside();
           await this.signIn(command, open, progress);
           if (!this.logins().length) throw new ProviderError('auth', '登入未完成，請重試');
           writeFileSync(this.identityFile, randomUUID(), { mode: 0o600 });
-        } finally { this.settle(); }
+          committed=true;
+        } finally {
+          // A locked backup must not make a successful switch look like a failed one.
+          try{this.settle();}catch{if(!committed)throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');}
+        }
       });
     } finally { this.signingIn = null; this.answered = null; }
   }
@@ -195,7 +206,13 @@ export class AgyAccount {
   }
   cancelLogin(): void { this.signingIn?.(cancelled()); }
   // Not `agy logout`: it may also clear the login in the system's credential store.
-  logout(): Promise<void> { return this.alone(async () => { for (const file of [...this.logins(), ...this.files(true)]) rmSync(file, { force: true });this.cleanupPending=false; }); }
+  logout(): Promise<void> {
+    return this.alone(async()=>{
+      // Delete backups first. Otherwise a restart could restore a retired login.
+      for(const file of [...this.files(true),...this.logins()])rmSync(file,{force:true});
+      this.cleanupPending=false;
+    });
+  }
   // Resolves once agy is gone, so that it cannot write into a folder that is being removed.
   async close(): Promise<void> { this.cancelLogin(); await this.last; }
 }

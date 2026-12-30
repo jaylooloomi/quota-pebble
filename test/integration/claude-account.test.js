@@ -3,6 +3,16 @@ const org='11111111-1111-4111-8111-111111111111';
 if(process.versions.electron){
   if(!process.argv.includes('--test-mode')||!process.env.QUOTA_TEST_DATA)throw Error('Isolation required');
   const {Providers}=require('../../dist/providers'),{ProviderError}=require('../../dist/model');
+  // Hold both sign-outs past the IPC deadline, without launching either CLI.
+  const {CodexAccount,AgyAccount}=require('../../dist/separate-accounts');
+  global.releaseSignOut=[];
+  for(const Account of [CodexAccount,AgyAccount]){
+    Account.prototype.login=async function(){this.fixtureReads=(this.fixtureReads??0)+1;};
+    Account.prototype.logout=async function(){await new Promise(resolve=>global.releaseSignOut.push(resolve));};
+    Account.prototype.read=async function(provider){
+      return {provider,source:'Fixture',identityKey:'fixture-'+this.fixtureReads,windows:[{id:'weekly',label:'Weekly',usedPercent:this.fixtureReads===1?20:65}]};
+    };
+  }
   const original=Providers.prototype.read;
   Providers.prototype.read=async function(id){
     if(id==='claude'&&this.claudeWebBound)throw new ProviderError('network','offline');
@@ -22,7 +32,7 @@ if(process.versions.electron){
   require('../../dist/main');
 }else{
   const {test}=require('node:test'),assert=require('node:assert/strict'),{_electron}=require('playwright');
-  for(const mode of ['empty','damaged','junction','offline-web','switch'])test('isolated Claude startup and account changes: '+mode,async t=>{
+  for(const mode of ['empty','damaged','junction','offline-web','switch','separate'])test('isolated Claude startup and account changes: '+mode,async t=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-account-check-'));
     const config=path.join(dir,'fixture'),web=path.join(dir,'claude-web'),profile=path.join(web,'primary');
     fs.mkdirSync(config);
@@ -37,7 +47,7 @@ if(process.versions.electron){
       fs.mkdirSync(path.join(profile,org,'chrome-login'),{recursive:true});
     }else if(mode==='junction'){
       const outside=path.join(dir,'outside');fs.mkdirSync(outside);fs.symlinkSync(outside,web,'junction');
-    }else if(mode!=='switch'){
+    }else if(mode!=='switch'&&mode!=='separate'){
       fs.mkdirSync(profile,{recursive:true});fs.writeFileSync(path.join(profile,'web-quota.json.cleanup'),mode==='empty'?'':'[');
     }
     fs.writeFileSync(path.join(dir,'preferences.json'),JSON.stringify({compactTaskSummary:false,taskCompletionNotifications:false,morningHelloEnabled:false}));
@@ -68,6 +78,33 @@ if(process.versions.electron){
       await page.waitForFunction(async()=> (await quota.getState()).providers.claude.status==='signed_out',null,{timeout:9000});
       assert.equal(fs.existsSync(path.join(profile,org)),false);
       assert.ok(fs.readFileSync(path.join(profile,'web-quota.json'),'utf8')==='null');
+      return;
+    }
+    if(mode==='separate'){
+      const ids=await page.evaluate(async()=>{
+        const result=[];
+        for(const kind of ['codex','gemini']){
+          const {id}=await quota.addAccount(kind,kind);result.push(id);await quota.login(id);
+        }
+        return result;
+      });
+      const verify=async used=>{
+        const end=Date.now()+8000;
+        do{
+          const s=await snapshot();
+          if(ids.every(id=>s.settings.enabled[id]&&s.providers[id].reading?.windows[0]?.usedPercent===used))return;
+          await new Promise(resolve=>setTimeout(resolve,100));
+        }while(Date.now()<end);
+        assert.fail('separate account sync');
+      };
+      await verify(20);
+      const results=await page.evaluate(ids=>Promise.all(ids.map(id=>quota.logout(id))),ids);
+      assert.deepEqual(results.map(result=>result.ok),[false,false]);
+      await page.evaluate(ids=>Promise.all(ids.map(id=>quota.login(id))),ids);
+      const waiting=await snapshot();
+      assert.ok(ids.every(id=>waiting.auth[id]?.phase==='waiting'));
+      await app.evaluate(()=>{for(const finish of global.releaseSignOut)finish();});
+      await verify(65);
       return;
     }
     if(mode!=='switch'){

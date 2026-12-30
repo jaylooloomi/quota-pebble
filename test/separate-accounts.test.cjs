@@ -103,3 +103,43 @@ test('accounts of every service keep their own kind, folder and login across res
     await a.remove(ids[2]);assert.equal(fs.existsSync(path.join(root,ids[2])),false);
   }finally{await a.close();await remove(root);}
 });
+
+test('Antigravity can retry locked recovery without losing its active login',async t=>{
+  const home=temp();t.after(()=>remove(home));
+  const current=token(home),kept=current+'.kept';
+  fs.mkdirSync(path.dirname(current),{recursive:true});
+  fs.writeFileSync(current,'fixture');fs.writeFileSync(kept,'fixture');
+  const locked=t.mock.method(fs,'rmSync',()=>{throw Error('busy');});
+  const account=agy(home);
+  assert.ok(account.cleanupPending);assert.ok(account.bound);
+  await assert.rejects(account.retryCleanup());locked.mock.restore();
+  await account.retryCleanup();assert.equal(account.cleanupPending,false);
+  assert.ok(fs.existsSync(current));assert.equal(fs.existsSync(kept),false);
+  await account.logout();assert.equal(account.bound,false);
+});
+test('Codex logout can be retried if the server left the login in place',async t=>{
+  const home=temp();t.after(()=>remove(home));
+  const file=path.join(home,'auth.json');fs.writeFileSync(file,'{}');
+  const account=new CodexAccount(home,()=>{throw Error('fixture only');});
+  account.rpc.call=async()=>({});
+  await assert.rejects(account.logout(),{code:'auth'});assert.ok(account.bound);
+  account.rpc.call=async()=>{fs.unlinkSync(file);};
+  await account.logout();assert.equal(account.bound,false);
+});
+
+test('a locked Antigravity backup cannot undo a completed switch or revive the old login',async t=>{
+  const home=temp();t.after(()=>remove(home));
+  const account=agy(home);await signIn(account,'20');
+  const original=fs.rmSync;
+  const locked=t.mock.method(fs,'rmSync',(file,...args)=>{
+    if(String(file).endsWith('.kept'))throw Error('busy');
+    return original(file,...args);
+  });
+  await signIn(account,'70');assert.ok(account.cleanupPending);
+  assert.equal(Math.round((await account.read('gemini')).windows[0].usedPercent),70);
+  await assert.rejects(account.logout());
+  locked.mock.restore();
+  const recovered=agy(home);
+  assert.equal(Math.round((await recovered.read('gemini')).windows[0].usedPercent),70);
+  await recovered.logout();assert.equal(agy(home).bound,false);
+});

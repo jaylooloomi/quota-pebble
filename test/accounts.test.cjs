@@ -73,3 +73,55 @@ for(const cancel of [false,true])test('independent card waits for logout before 
   assert.equal(a.snapshot().enabled[id],!cancel);
   await a.close();assert.equal(f.create().snapshot().enabled[id],!cancel);
 });
+
+for(const kind of ['codex','gemini']){
+  test(kind+' waits for sign-out, supports cancellation and resumes after restart',async t=>{
+    const f=fixture();t.after(f.cleanup);
+    const a=f.create(),id=a.add('Fixture',kind),s=f.services.get(id);let finish,opens=0;
+    Object.assign(s,{login:async()=>{opens++;},logout:()=>new Promise(r=>finish=r)});
+    const logout=a.logout(id),waiting=a.prepareLogin(id);
+    assert.equal(a.snapshot().auth[id].phase,'waiting');
+    await a.cancel(id);finish();await Promise.all([logout,waiting]);assert.equal(opens,0);
+    assert.equal(a.snapshot().enabled[id],false);
+    await a.prepareLogin(id);assert.equal(opens,1);
+    assert.equal(a.snapshot().providers[id].status,'ready');
+    await a.close();const next=f.create();await next.tick();
+    assert.equal(next.snapshot().providers[id].status,'ready');
+  });
+  test(kind+' rejects late quota after sign-in and retains removal retry across restart',async t=>{
+    const f=fixture();t.after(f.cleanup);
+    const a=f.create(),id=a.add('Fixture',kind),s=f.services.get(id);
+    let release;
+    s.read=()=>new Promise(r=>release=r);
+    const old=a.tick();s.read=async()=>{throw new ProviderError('network','offline');};
+    const login=a.prepareLogin(id);
+    release({provider:kind,identityKey:'A',windows:[{usedPercent:25}]});
+    await Promise.all([old,login]);assert.equal(a.snapshot().providers[id].reading,null);
+    const locked=t.mock.method(fs.promises,'rm',async()=>{throw Error('busy');});
+    await assert.rejects(a.remove(id));assert.ok(a.snapshot().accounts[0].removing);
+    locked.mock.restore();const next=f.create();assert.ok(next.snapshot().accounts[0].removing);
+    await next.remove(id);assert.equal(f.create().has(id),false);
+  });
+}
+
+for(const kind of ['codex','gemini']){
+  test(kind+' isolates a redirected home and observes cooldown with no reading',async t=>{
+    const f=fixture();t.after(f.cleanup);
+    const cards=f.create(),id=cards.add('Fixture',kind),other=cards.add('Other',kind);
+    const s=f.services.get(id);
+    s.limited=true;
+    await cards.tick();
+    for(let n=0;n<7;n++)await cards.tick(true);
+    assert.equal(s.reads,1);assert.equal(cards.snapshot().providers[id].reading,null);
+    await cards.close();
+    const outside=fs.mkdtempSync(path.join(os.tmpdir(),'isolated-'));
+    t.after(()=>fs.rmSync(outside,{recursive:true,force:true}));
+    fs.rmdirSync(s.dir);fs.symlinkSync(outside,s.dir,'junction');
+    f.services.delete(id);
+    const restarted=f.create();await restarted.tick();
+    assert.ok(restarted.snapshot().accounts.find(a=>a.id===id).blocked);
+    assert.equal(restarted.snapshot().providers[other].status,'ready');
+    assert.equal(f.services.has(id),false);await assert.rejects(restarted.remove(id));
+    assert.deepEqual(fs.readdirSync(outside),[]);
+  });
+}
