@@ -31,7 +31,7 @@ const os = require('node:os');
     assert.deepEqual(await page.evaluate(() => ({ require: typeof require, process: typeof process, ipc: typeof window.quota.invoke })), { require: 'undefined', process: 'undefined', ipc: 'undefined' });
     await page.locator('#settings-toggle').click();
     await page.locator('[data-enable="gemini"]').uncheck(); await page.locator('#mini-gemini').filter({ hasText: '暫停' }).waitFor({state:'attached'});
-    await page.locator('[data-enable="gemini"]').check(); await page.locator('#mini-gemini').filter({ hasText: '未提供' }).waitFor({state:'attached'});
+    await page.locator('[data-enable="gemini"]').check(); await page.locator('#mini-gemini').filter({ hasText: '62%' }).waitFor({state:'attached'});
     await page.locator('#alwaysOnTop').uncheck();
     assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isAlwaysOnTop()), false);
     await page.locator('#settings-toggle').click();
