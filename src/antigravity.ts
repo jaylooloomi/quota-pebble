@@ -16,10 +16,10 @@ export function parseAntigravitySummary(data:any,plan:string|null=null):Reading 
   const windows=groups.flatMap((group:any,index:number)=>{
     if(typeof group?.displayName!=='string'||!Array.isArray(group.buckets))return [];
     return group.buckets.flatMap((bucket:any,bucketIndex:number)=>{
-      const fraction=bucket?.remainingFraction;
-      if(typeof fraction!=='number'||!Number.isFinite(fraction)||fraction<0||fraction>1||bucket.isEnabled===false||bucket.enabled===false)return [];
+      const fraction=bucket?.remainingFraction??bucket?.remaining?.remainingFraction;
+      if(typeof fraction!=='number'||!Number.isFinite(fraction)||fraction<0||fraction>1||bucket.isEnabled===false||bucket.enabled===false||bucket.disabled===true)return [];
       const period=bucket.window==='weekly'?'每週':bucket.window==='5h'?'5 小時':typeof bucket.displayName==='string'?bucket.displayName:'配額';
-      return [{id:`antigravity-group-${bucket.bucketId??`${index}-${bucketIndex}`}`,label:`${group.displayName} · ${period}`,group:group.displayName,usedPercent:Math.round((1-fraction)*10000)/100,resetsAt:iso(bucket.resetTime)}];
+      return [{id:`antigravity-group-${bucket.bucketId??`${index}-${bucketIndex}`}`,label:`${group.displayName} · ${period}`,group:group.displayName,usedPercent:Math.round((1-fraction)*10000)/100,resetsAt:iso(bucket.resetTime),...(typeof bucket.bucketId==='string'?/^gemini(?:-|$)/i.test(bucket.bucketId):/^gemini\b/i.test(group.displayName))?{}:{scoped:true}}];
     });
   });
   if(!windows.length)throw new ProviderError('schema','Antigravity 尚未提供完整群組配額');
@@ -105,18 +105,40 @@ export function localAntigravityStatus(candidate: Candidate, port: number, metho
 }
 export class Antigravity {
   private identity:string|undefined;
-  private switching=false;
+  private switchEnds=0;
+  /** The user chose the account of the app. agy may still hold another one. */
+  preferApp=false;
+  onPreferApp?:()=>void;
+  private get useAgy(){return !!this.usage&&!this.switching&&(!this.preferApp||!!this.usage.sharedLogin?.());}
+  private get switching(){return this.now()<this.switchEnds;}
+  private set switching(value:boolean){this.switchEnds=value?this.now()+10*60_000:0;}
   beginSwitch(){this.switching=true;}
   cancelSwitch(){this.switching=false;}
   get waitingForAccount(){return this.switching;}
   private acceptIdentity(value:unknown){
     const identity=typeof value==='string'?value.trim().toLowerCase():undefined;
+    if(this.switching){
+      // agy names no account. So the first account seen is the old one, unless the app was
+      // signed out before that ('').
+      this.identity??=identity;
+      if(identity&&identity!==this.identity){this.preferApp=true;this.onPreferApp?.();}
+    }
     if(this.switching&&(!identity||identity===this.identity))throw new ProviderError('auth','等待在 Antigravity 切換帳號，完成後會自動更新配額');
     if(identity)this.identity=identity;
     this.switching=false;
   }
-  constructor(private discover=discoverAntigravity,private status=localAntigravityStatus){}
+  constructor(private discover=discoverAntigravity,private status=localAntigravityStatus,private usage?:{read(parse:(data:any)=>Reading):Promise<Reading|null>;sharedLogin?():boolean},private now=Date.now){}
+  // The official command answers without the app running. The app's local service is the backup.
+  // While switching accounts only the local service can tell which account is signed in.
   async read():Promise<Reading>{
+    if(!this.useAgy)return this.readLocal();
+    let error:unknown;
+    try{const reading=await this.usage!.read(parseAntigravitySummary);if(reading)return reading;}
+    catch(e){if(e instanceof ProviderError&&e.code==='rate_limit')throw e;error=e;}
+    try{return await this.readLocal();}catch(e){throw error??e;}
+  }
+  private noteSignedOut(metadata:any){if(this.switching&&!metadata?.userStatus?.email)this.identity??='';}
+  private async readLocal():Promise<Reading>{
     const candidates=await this.discover();
     if(!candidates.length)throw new ProviderError('auth','請開啟 Antigravity 並完成 Google 登入；此處會讀取 Antigravity 的 Gemini 配額');
     let error:ProviderError|undefined;
@@ -127,21 +149,28 @@ export class Antigravity {
         try{
           const reading=parseAntigravitySummary(await this.status(candidate,port,'RetrieveUserQuotaSummary',protocol));
           let metadata:any;
-          try{metadata=await this.status(candidate,port,'GetUserStatus',protocol);}catch{/* Summary remains usable without plan metadata unless another source established identity. */}
+          try{metadata=await this.status(candidate,port,'GetUserStatus',protocol);this.noteSignedOut(metadata);}catch{/* Summary remains usable without plan metadata unless another source established identity. */}
           const identity=metadata?.userStatus?.email;
           if(fallbackIdentity&&(typeof identity!=='string'||identity.trim().toLowerCase()!==fallbackIdentity))continue;
           const plan=metadata?.userStatus?.planStatus?.planInfo?.planName;if(typeof plan==='string')reading.plan=plan;
           this.acceptIdentity(identity);reading.identityKey=typeof identity==='string'?createHash('sha256').update(identity.trim().toLowerCase()).digest('hex'):'unverified-'+randomUUID();return reading;
         }catch(e){if(e instanceof ProviderError&&e.code==='auth'&&this.switching)throw e;/* Older local services may not implement grouped summaries. */}
       }
-      try{const metadata=await this.status(candidate,port);const reading=parseAntigravity(metadata);if(!fallback){fallback=reading;const identity=metadata?.userStatus?.email;if(typeof identity==='string')fallbackIdentity=identity.trim().toLowerCase();}}
+      try{const metadata=await this.status(candidate,port);this.noteSignedOut(metadata);const reading=parseAntigravity(metadata);if(!fallback){fallback=reading;const identity=metadata?.userStatus?.email;if(typeof identity==='string')fallbackIdentity=identity.trim().toLowerCase();}}
       catch(e){if(e instanceof ProviderError)error=e;}
     }
     if(fallback){this.acceptIdentity(fallbackIdentity);fallback.identityKey=fallbackIdentity?createHash('sha256').update(fallbackIdentity).digest('hex'):'unverified-'+randomUUID();return fallback;}
     throw error??new ProviderError('network','Antigravity 配額服務尚未就緒，稍後會自動重試');
   }
   async connect(){
-    try{await this.read();return;}catch{/* Launch the installed app only if it is not already usable. */}
+    // Ask agy once at most. It is not started without a login, so ask again only in that case.
+    let asked=false;
+    const tryRead=async()=>{
+      if(this.useAgy&&!asked)try{if(await this.usage!.read(parseAntigravitySummary))return;}catch(e){asked=true;if(e instanceof ProviderError&&e.code==='rate_limit')throw e;}
+      await this.readLocal();
+    };
+    const limited=(e:unknown)=>{if(e instanceof ProviderError&&e.code==='rate_limit')throw e;};
+    try{await tryRead();return;}catch(e){limited(e);/* Launch the installed app only if it is not already usable. */}
     if(process.platform==='win32'){
       const executable=path.join(homedir(),'AppData/Local/Programs/Antigravity/Antigravity.exe');
       if(!existsSync(executable))throw new ProviderError('missing_cli','請先安裝並登入 Antigravity，再按連接 Antigravity');
@@ -149,7 +178,7 @@ export class Antigravity {
     }
     for(let attempt=0;attempt<8;attempt++){
       await new Promise(resolve=>setTimeout(resolve,1500));
-      try{await this.read();return;}catch{/* No inference is triggered; only read local account status. */}
+      try{await tryRead();return;}catch(e){limited(e);/* No inference is triggered; only read account status. */}
     }
     throw new ProviderError('auth','請在 Antigravity 完成 Google 登入；App 會持續自動偵測配額');
   }

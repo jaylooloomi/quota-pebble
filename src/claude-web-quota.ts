@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {parseClaude,ProviderError,Reading} from './model';
 import {retryDelay} from './http';
+import {CLAUDE_SOURCE} from './claude-code-usage';
 
 const PLAN_ORDER=['Enterprise','Team','Ultra','Max','Pro','Free'] as const;
 type ClaudePlan=(typeof PLAN_ORDER)[number];
@@ -67,7 +68,8 @@ export class ClaudeWebQuota {
   read(org:string):Promise<Reading>{
     if(!/^[a-f0-9-]{36}$/.test(org))return Promise.reject(new ProviderError('schema','Invalid Claude organization'));
     if(this.now()<this.until)return Promise.reject(new ProviderError('rate_limit','Claude 網頁配額查詢冷卻中',this.until-this.now()));
-    if(this.cached?.org===org&&this.now()-this.cached.at<15*60000)return Promise.resolve(this.cached.reading);
+    const cachedAt=this.cached?.at??0,hasReset=this.cached?.reading.windows.some(w=>{const at=Date.parse(w.resetsAt??'');return at>cachedAt&&at<=this.now();});
+    if(this.cached?.org===org&&!hasReset&&this.now()-this.cached.at<15*60000)return Promise.resolve({...this.cached.reading,readAt:new Date(this.cached.at).toISOString()});
     if(this.pending)return Promise.reject(new ProviderError('network','Claude 網頁配額查詢進行中'));
     const job=(async()=>{
       const account=await this.get('/api/account');
@@ -88,7 +90,7 @@ export class ClaudeWebQuota {
       const plan=selectPlan([organization.plan,claudeWebPlan(memberOrg),teamSeat])
         ??selectPlan([organization.capability,capabilityPlan(memberOrg)])
         ??(legacyPro?'Pro':null);
-      const reading={...parseClaude(data,plan),source:'Claude 網頁 · 非公開配額端點',identityKey:createHash('sha256').update(`${accountId}:${org}`).digest('hex')};
+      const reading={...parseClaude(data,plan),source:CLAUDE_SOURCE,identityKey:createHash('sha256').update(`${accountId}:${org}`).digest('hex')};
       this.cached={at:this.now(),org,reading};return reading;
     })();this.pending=job;void job.finally(()=>{this.pending=undefined;}).catch(()=>{});return job;
   }

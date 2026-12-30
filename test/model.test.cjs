@@ -2,7 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { parseClaude, parseCodex, parseGemini, percent, iso } = require('../dist/model');
 test('missing percentages never become zero, malformed numbers are rejected', () => {
-  for (const value of [null, undefined, '', '20', NaN, Infinity, -1, 101]) assert.equal(percent(value), null);
+  for (const value of [null, undefined, '', '20', NaN, Infinity]) assert.equal(percent(value), null);
+  assert.equal(percent(-1), 0); assert.equal(percent(101), 100);
   assert.equal(percent(0), 0); assert.equal(percent(100), 100);
   assert.equal(iso(null), null); assert.equal(iso('invalid'), null); assert.equal(iso(Infinity), null);
 });
@@ -13,10 +14,10 @@ test('Claude accepts all provider-defined windows and ignores nulls and extra bi
   assert.throws(() => parseClaude({ five_hour: { utilization: null } }), { code: 'schema' });
 });
 
-test('Claude modern limits include Fable and override duplicate legacy totals',()=>{
-  const reading=parseClaude({five_hour:{utilization:99},seven_day:{utilization:99},seven_day_sonnet:null,
-    limits:[{kind:'session',group:'session',percent:12,is_active:false,resets_at:'2026-11-01T00:00:00Z'},
-      {kind:'weekly_all',group:'weekly',percent:15,is_active:false,resets_at:'2026-11-04T13:59:59Z'},
+test('Claude limits add Fable while the top-level totals stay the main numbers',()=>{
+  const reading=parseClaude({five_hour:{utilization:12,resets_at:'2026-11-01T00:00:00Z'},seven_day:{utilization:15,resets_at:'2026-11-04T13:59:59Z'},seven_day_sonnet:null,
+    limits:[{kind:'session',group:'session',percent:99,is_active:false,resets_at:'2026-11-01T00:00:00Z'},
+      {kind:'weekly_all',group:'weekly',percent:99,is_active:false,resets_at:'2026-11-04T13:59:59Z'},
       {kind:'weekly_scoped',group:'weekly',percent:20,is_active:true,scope:{model:{id:null,display_name:'Fable'},surface:null},resets_at:'2026-11-04T13:59:59Z'}],extra_usage:{utilization:42}},'team');
   assert.equal(reading.windows.length,3);assert.deepEqual(reading.windows.map(row=>row.usedPercent),[12,15,20]);
   assert.deepEqual(reading.windows.map(row=>row.label),['本次工作階段','每週 · 所有模型','Fable · 每週']);

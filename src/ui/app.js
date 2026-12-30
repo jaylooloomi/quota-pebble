@@ -108,7 +108,8 @@ function countdown(date){
   if(hours<24)return `${hours} 小時 ${minutes%60} 分後重設`;
   return `${Math.floor(hours/24)} 天 ${hours%24} 小時後重設`;
 }
-function percent(w){return Math.round(state.settings.remaining?100-w.usedPercent:w.usedPercent);}
+function percent(w){return presentation.displayPercent(w.usedPercent,state.settings.remaining);}
+function shownWindows(s){return presentation.groupWindows(presentation.afterReset(s.reading?.windows??[]));}
 function retryLabel(s){
   if(!s.nextPollAt||s.nextPollAt<=Date.now())return '';
   const minutes=Math.max(1,Math.ceil((s.nextPollAt-Date.now())/60000));
@@ -118,11 +119,11 @@ function resetLabel(id,date){
   const formatted=presentation.resetDate(date,state.settings.locale);
   return formatted?countdown(date):'重設時間未提供';
 }
-function tone(w){return w.usedPercent>=95?'danger':w.usedPercent>=80?'warning':'';}
+const tone=presentation.tone;
 function ready(s){return s.enabled&&s.status==='ready'&&s.reading&&(!s.updatedAt||Date.now()-Date.parse(s.updatedAt)<24*3600000);}
 function sourceFor(id){
-  if(id==='gemini')return state.settings.googleSource==='antigravity'?'Antigravity 本機服務的 Gemini 模型配額；沿用 Antigravity 帳號，需保持 Antigravity 執行。這不是 Gemini 網頁版或企業 Code Assist 額度。':'企業 Code Assist OAuth 配額；個人版請選擇 Antigravity 來源。';
-  return id==='codex'?'官方 Codex app-server · account/rateLimits/read。由 Codex CLI 管理 ChatGPT 帳號授權。':state.claudeQuotaSource==='web'?'使用 Chrome 登入，完成後自動關閉專用視窗並同步；每 15 分鐘更新配額。':'官方 Claude Code 管理登入，讀取本機授權後查詢 Claude OAuth 用量端點。';
+  if(id==='gemini')return state.settings.googleSource==='antigravity'?'透過官方 agy 指令讀取 Antigravity 配額，沿用既有登入；讀不到時改讀執行中的 Antigravity。這不是 Gemini 網頁版或企業 Code Assist 額度。':'企業 Code Assist OAuth 配額；個人版請選擇 Antigravity 來源。';
+  return id==='codex'?'官方 Codex app-server · account/rateLimits/read。由 Codex CLI 管理 ChatGPT 帳號授權。':state.claudeQuotaSource==='web'?id==='claude'?'沿用 Claude Code 的登入；過期時改用同一帳號的 Chrome 登入。每 15 分鐘更新配額。':'使用 Chrome 登入，完成後自動關閉專用視窗並同步；每 15 分鐘更新配額。':'官方 Claude Code 管理登入，讀取本機授權後查詢 Claude OAuth 用量端點。';
 }
 function startLogin(id){activeDetail=id;settingsOpen=false;render(state);if(!state.auth[id]?.pending)void api.login(id);}
 function makeCards(){
@@ -148,7 +149,11 @@ function makeCards(){
       remove.addEventListener('click',()=>{card.querySelector('.remove-confirm').hidden=false;});
       const confirm=document.createElement('div');confirm.className='remove-confirm';confirm.hidden=true;
       const note=document.createElement('p');note.textContent='只移除此獨立帳號，不影響其他帳號。';
-      const yes=document.createElement('button');yes.textContent='確認移除';yes.addEventListener('click',async()=>{await api.removeAccount(id);if(activeDetail===id)activeDetail=null;if(paceDetailsProvider===id)paceDetailsProvider=null;render(await api.getState());});
+      const yes=document.createElement('button');yes.textContent='確認移除';yes.addEventListener('click',async()=>{yes.disabled=true;
+        try{const result=await api.removeAccount(id);if(!result?.ok)throw new Error();}
+        catch{note.setAttribute('role','alert');note.textContent=paceText('移除未完成，請稍後重試');return;}
+        finally{yes.disabled=false;}
+        if(activeDetail===id)activeDetail=null;if(paceDetailsProvider===id)paceDetailsProvider=null;render(await api.getState());});
       const no=document.createElement('button');no.textContent='取消';no.addEventListener('click',()=>{confirm.hidden=true;});confirm.append(note,yes,no);card.querySelector('.account-actions').append(remove,confirm);
     }
     const heading=card.querySelector('.card-heading');heading.title='拖曳調整卡片順序';enableReorder(heading,id,card);
@@ -169,13 +174,15 @@ function makeCards(){
         if(!result.ok){state.auth[id]={pending:false,phase:'error',message:result.message};render(state);}
       }else startLogin(id);
     });
-    card.querySelector('.account-logout').addEventListener('click',async()=>{if(id==='gemini'&&state.settings.googleSource==='antigravity'){await api.antigravityAccount('disconnect');render(await api.getState());return;}confirmLogout=id;render(state);});
+    card.querySelector('.account-logout').addEventListener('click',async()=>{if(id==='gemini'&&state.settings.googleSource==='antigravity'){await api.antigravityAccount('disconnect');render(await api.getState());return;}const note=card.querySelector('.logout-confirm p');note.removeAttribute('role');
+      note.textContent=paceText(isExtra(id)?'只登出此獨立帳號，不影響其他帳號。':'登出也會影響本機官方 CLI，確定繼續？');confirmLogout=id;render(state);});
     card.querySelector('.cancel-logout').addEventListener('click',()=>{confirmLogout=null;render(state);});
     card.querySelector('.confirm-logout').addEventListener('click',async()=>{
       logoutBusy=id;render(state);
       let result;
       try{result=await api.logout(id);}catch{result={ok:false,message:'登出未完成，請稍後重試'};}
-      finally{logoutBusy=null;confirmLogout=null;const next=await api.getState();if(!result?.ok){next.auth[id]={pending:false,phase:'error',message:result?.message};activeDetail=id;}render(next);}
+      finally{logoutBusy=null;confirmLogout=null;const next=await api.getState();if(!result?.ok){activeDetail=null;confirmLogout=id;
+        const note=card.querySelector('.logout-confirm p');note.setAttribute('role','alert');note.textContent=paceText(result.message||'登出未完成，請稍後重試');}render(next);}
     });
     card.querySelector('.cancel-login').addEventListener('click',()=>api.cancelLogin(id));
     card.querySelector('.provider-link').addEventListener('click',()=>api.openProvider(baseId(id)));
@@ -223,12 +230,12 @@ function renderConnection(id,s,auth){
   card.querySelector('.reopen-login').hidden=!auth?.pending||!auth?.canReopen||phase==='syncing';
   card.querySelector('.provider-link').hidden=!s.reading;
   card.querySelector('.setup-links').hidden=id==='gemini'||!s.error?.includes('CLI');
-  card.querySelector('.source p').textContent=s.reading?.source||sourceFor(id);
+  card.querySelector('.source p').textContent=s.reading?.via||s.reading?.source||sourceFor(id);
 }
 function renderCard(id){
   const s=state.providers[id],card=cardNodes[id],auth=state.auth[id];
   const expired=s.updatedAt&&Date.now()-Date.parse(s.updatedAt)>24*3600000;
-  const allWindows=s.enabled&&!expired?presentation.groupWindows(s.reading?.windows??[]):[];
+  const allWindows=s.enabled&&!expired?shownWindows(s):[];
   const grouped=allWindows.some(w=>w.group);
   const scopedClaude=baseId(id)==='claude'&&allWindows.some(w=>/^seven_day_/.test(w.id));
   const primaryClaude=allWindows.filter(w=>['five_hour','seven_day'].includes(w.id));
@@ -282,28 +289,35 @@ function renderCard(id){
   const accountActions=card.querySelector('.account-actions');accountActions.hidden=currentView!=='accounts'||activeDetail===id;
   const switchButton=card.querySelector('.account-switch');switchButton.textContent=auth?.pending?(auth.phase==='web_login'?'繼續登入':'查看登入進度'):usesAntigravity?'切換帳號':ready(s)?'切換帳號':'登入帳號';
   switchButton.disabled=logoutBusy===id||(!auth?.pending&&!s.enabled&&!usesAntigravity&&!isExtra(id));
-  const logoutButton=card.querySelector('.account-logout');logoutButton.textContent=usesAntigravity?'中斷連接':'登出';logoutButton.hidden=usesAntigravity?!s.enabled:id==='gemini'||!s.reading;logoutButton.disabled=!!auth?.pending||logoutBusy===id;
+  const profile=state.accounts?.find(a=>a.id===id);
+  const pendingCleanup=id==='claude'?state.claudeCleanupPending:profile?.cleanupPending;
+  if(profile?.removing){
+    switchButton.disabled=true;
+    card.querySelector('.status-label').textContent=paceText('移除未完成，請稍後重試');
+  }else if(pendingCleanup||card.querySelector('.logout-confirm [role=alert]')&&confirmLogout===id){
+    card.querySelector('.status-label').textContent=paceText('登入資料待清理');
+  }
+  const logoutButton=card.querySelector('.account-logout');logoutButton.textContent=usesAntigravity?'中斷連接':'登出';logoutButton.hidden=usesAntigravity?!s.enabled:id==='gemini'||(!s.reading&&!pendingCleanup);logoutButton.disabled=!!auth?.pending||logoutBusy===id;
   card.querySelector('.logout-confirm').hidden=confirmLogout!==id;
-  if(isExtra(id))card.querySelector('.logout-confirm p').textContent='只登出此獨立帳號，不影響其他帳號。';
   for(const button of card.querySelectorAll('.logout-confirm button'))button.disabled=logoutBusy===id;
   if(!isExtra(id))renderCompact(id);
 }
 function renderCompact(id,slot=id){
   const s=state.providers[id],expired=s.updatedAt&&Date.now()-Date.parse(s.updatedAt)>24*3600000;
   const limited=/429|限制查詢|查詢頻率/.test(s.error??'');
-  const allWindows=s.enabled&&!expired?presentation.groupWindows(s.reading?.windows??[]):[];
-  const mini=$(`mini-${slot}`),windowLabel=$(`window-${slot}`),button=document.querySelector(`.compact-provider[data-provider="${slot}"]`),w=presentation.weeklyWindow(allWindows);
+  const allWindows=s.enabled&&!expired?shownWindows(s):[];
+  const mini=$(`mini-${slot}`),windowLabel=$(`window-${slot}`),button=document.querySelector(`.compact-provider[data-provider="${slot}"]`),w=presentation.headlineWindow(allWindows);
   if(!mini)return;
   button.classList.toggle('unconnected',!w);button.classList.toggle('disabled',!s.enabled);button.classList.toggle('stale',s.status==='stale');
   mini.className=`mini-value${w&&s.enabled&&!expired&&s.status!=='stale'?'':' unknown'}`;
-  mini.textContent=!s.enabled?'暫停':expired?'資料過期':s.status==='stale'?'更新失敗':w?`${percent(w)}%`:s.status==='loading'?'同步中':s.status==='signed_out'?'未連接':limited?'限流中':s.reading?'未提供週額度':'讀取失敗';
+  mini.textContent=!s.enabled?'暫停':expired?'資料過期':s.status==='stale'?'更新失敗':w?`${percent(w)}%`:s.status==='loading'?'同步中':s.status==='signed_out'?'未連接':limited?'限流中':s.reading?'未提供配額':'讀取失敗';
   mini.textContent=paceText(mini.textContent);
   windowLabel.textContent=s.status==='stale'&&w?`${percent(w)}%`:w?presentation.shortWindow(w.label):'';
   windowLabel.setAttribute('aria-label',s.status==='stale'&&w?`上次資料 ${percent(w)}%`:windowLabel.textContent);
   if(id==='codex')button.querySelector('.mini-logo').src=s.status==='stale'?'icons/codex-error.svg':'icons/codex.svg';
   button.querySelector('.mini-alert').hidden=!['stale','unavailable','signed_out'].includes(s.status);
   const reset=w?presentation.resetDate(w.resetsAt,state.settings.locale):null;
-  const detail=w?`${paceText(w.label)} · ${paceText('剩餘')} ${Math.round(100-w.usedPercent)}% · ${paceText('已用')} ${Math.round(w.usedPercent)}%\n${paceText(countdown(w.resetsAt))}${reset?` (${reset})`:''}`:paceText(mini.textContent);
+  const detail=w?`${paceText(w.label)} · ${paceText('剩餘')} ${presentation.displayPercent(w.usedPercent,true)}% · ${paceText('已用')} ${presentation.displayPercent(w.usedPercent,false)}%\n${paceText(countdown(w.resetsAt))}${reset?` (${reset})`:''}`:paceText(mini.textContent);
   button.title=`${names[id]}\n${detail}${s.error?`\n${s.error}`:''}${s.status==='stale'?`\n${paceText('更新失敗')}`:''}`;button.setAttribute('data-localized-title','');
   mini.removeAttribute('title');
   button.querySelector('.mini-track').hidden=!w;
@@ -335,7 +349,7 @@ function renderPaceCard(id,windows){
 }
 function renderPaceDetails(){
   if(!paceDetailsProvider)return;
-  const id=paceDetailsProvider,windows=presentation.groupWindows(state.providers[id].reading?.windows??[]),{w,p}=paceData(id,windows);
+  const id=paceDetailsProvider,windows=shownWindows(state.providers[id]),{w,p}=paceData(id,windows);
   $('pace-details-title').textContent=`${id==='gemini'?'Antigravity':names[id]} · 配速詳情`;
   if(isExtra(id)){$('pace-details-title').textContent=`${names[id]} · ${paceText('配速詳情')}`;$('pace-details-title').setAttribute('data-localized-text','');}else $('pace-details-title').removeAttribute('data-localized-text');
   const select=$('pace-window');select.replaceChildren();

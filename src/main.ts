@@ -3,6 +3,7 @@ import {weather} from './weather';
 import {notchBounds} from './window-position';
 import {taskSourceDiagnostics} from './task-source-diagnostics';
 import {ClaudeWebSession} from './claude-web-session';
+import {claudeCodePlaces} from './claude-code-usage';
 import {PetMessages} from './pet-messages';
 import {RssTitleTranslator} from './rss-translation';
 import {PetMessageWindow} from './pet-message-window';
@@ -42,7 +43,7 @@ if (testing) {
   app.setPath('userData', testData);
 }
 const petBackgrounds = ["meteor","meteor-day","cloud-day","cloud-night","sakura-day","sakura-night","coast-day","coast-night","snow-day","snow-night","greenhouse-day","greenhouse-night"] as const;
-type Settings = { notch?:boolean; notchDisplay?:SavedDisplay; taskCompletionNotifications:boolean; compactTaskSummary:boolean; petCharacter:'claude'|'codex'|'gemini'|'octopus'|'random'; petPlacement:'stage'|'title'; autoStart:boolean; petBackground:typeof petBackgrounds[number]; petRoam:boolean; petStyle:'smooth'; petIdle:boolean;petAlerts:boolean; morningHelloEnabled:boolean; morningHelloTime:string; locale: 'zh-TW' | 'en' | 'ja' | 'ko'; remaining: boolean; pacing: boolean; reserveDefaultsVersion:3; reservePercent: Record<ProviderId, number>; paceWindows: Partial<Record<ProviderId, string>>; alwaysOnTop: boolean; notifications: boolean; visible: Record<ProviderId, boolean>; enabled: Record<ProviderId, boolean>; order: string[]; googleSource: 'antigravity' | 'code_assist'; presentationVersion:2; dock?:Dock; x?: number; y?: number };
+type Settings = { antigravityApp?:boolean; notch?:boolean; notchDisplay?:SavedDisplay; taskCompletionNotifications:boolean; compactTaskSummary:boolean; petCharacter:'claude'|'codex'|'gemini'|'octopus'|'random'; petPlacement:'stage'|'title'; autoStart:boolean; petBackground:typeof petBackgrounds[number]; petRoam:boolean; petStyle:'smooth'; petIdle:boolean;petAlerts:boolean; morningHelloEnabled:boolean; morningHelloTime:string; locale: 'zh-TW' | 'en' | 'ja' | 'ko'; remaining: boolean; pacing: boolean; reserveDefaultsVersion:3; reservePercent: Record<ProviderId, number>; paceWindows: Partial<Record<ProviderId, string>>; alwaysOnTop: boolean; notifications: boolean; visible: Record<ProviderId, boolean>; enabled: Record<ProviderId, boolean>; order: string[]; googleSource: 'antigravity' | 'code_assist'; presentationVersion:2; dock?:Dock; x?: number; y?: number };
 let settings: Settings = { taskCompletionNotifications:true, compactTaskSummary:true, petCharacter:'claude', petPlacement:'stage', autoStart:true, petBackground:'meteor', petRoam:!demo, petStyle:'smooth', petIdle:!demo,petAlerts:!demo, morningHelloEnabled:true, morningHelloTime:'08:00', locale:'zh-TW', remaining: true, pacing:false, reserveDefaultsVersion:3, reservePercent:{claude:10,codex:10,gemini:10}, paceWindows:{}, alwaysOnTop: true, notifications: true, visible: { claude:true, codex:true, gemini:true }, enabled: { claude: true, gemini: true, codex: true }, order: ['claude','codex','gemini'], googleSource:'antigravity', presentationVersion:2 };
 function validOrder(raw: unknown): raw is string[] {
   return Array.isArray(raw) && raw.length >= 3 && raw.length <= 23 && new Set(raw).size === raw.length && providerIds.every(id=>raw.includes(id)) && raw.every(id => providerIds.includes(id) || (typeof id === 'string' && /^claude-account-[0-9a-f-]{36}$/.test(id)));
@@ -119,6 +120,7 @@ function readSettings() {
   if (demo && !testing) return;
   try {
     const s = JSON.parse(readFileSync(path.join(app.getPath('userData'), 'preferences.json'), 'utf8'));
+    settings.antigravityApp=s.antigravityApp===true;
     settings.notch=notchSupported&&s.notch===true;
     settings.notchDisplay=readDisplay(s.notchDisplay);
     if (validOrder(s.order)) settings.order = [...s.order];
@@ -139,10 +141,12 @@ function readSettings() {
   } catch { /* First run or invalid preferences: use defaults. */ }
 }
 let accounts:Accounts;
+// Each read starts the agy command, so do not ask more often than Orca does.
+function paceAntigravity(){if(!demo)poller.setMinimumInterval('gemini',settings.googleSource==='antigravity'?900000:0,false);}
 let autoReconnect:AutoReconnect|undefined;
 let diagnostics:Diagnostics|undefined;
 let morningHello:MorningHello|undefined;
-function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, notchDisplays:notchDisplays(), platform: process.platform }; }
+function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, claudeCleanupPending:providers?.claudeCleanupPending, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, notchDisplays:notchDisplays(), platform: process.platform }; }
 function publish() {
   persistRateLimits();
   if(taskMonitor)taskPeak?.observe(taskMonitor.snapshot(),!paused);
@@ -218,7 +222,7 @@ function demoReading(id: ProviderId): Reading {
   return { ...base, windows: id === 'gemini'
     ? [{ id: 'pro', label: 'Gemini Pro', usedPercent: 38, resetsAt: later(11) }, { id: 'flash', label: 'Gemini Flash', usedPercent: 12, resetsAt: later(11) }]
     : id === 'claude' ? [{ id: 'session', label: '5 小時', usedPercent:64, resetsAt: later(2.4) }, { id: 'weekly', label: '每週', usedPercent:43, resetsAt: later(72) }]
-    : [{ id:'weekly', label:'7 天', usedPercent:88, resetsAt:'2026-11-04T11:22:00.000Z' }] };
+    : [{ id:'weekly', label:'7 天', usedPercent:88, resetsAt: later(96) }] };
 }
 function installHandlers() {
   // Only our trusted local renderer may call IPC. No arbitrary URLs, commands or paths.
@@ -272,7 +276,7 @@ function installHandlers() {
       if (['zh-TW','en','ja','ko'].includes(patch.locale)) { settings.locale=patch.locale; updateTrayMenu(); }
       if (validOrder(patch.order)&&patch.order.every((id:string)=>providerIds.includes(id as ProviderId)||accounts.has(id))) settings.order = [...patch.order];
       const sourceChanged = !connections.states.gemini?.pending && (patch.googleSource === 'antigravity' || patch.googleSource === 'code_assist') && patch.googleSource !== settings.googleSource;
-      if (sourceChanged) { settings.googleSource=patch.googleSource; delete connections.states.gemini; }
+      if (sourceChanged) { settings.googleSource=patch.googleSource; paceAntigravity(); delete connections.states.gemini; }
       for (const key of ['taskCompletionNotifications','autoStart','remaining', 'pacing', 'alwaysOnTop', 'notifications','petIdle','petAlerts','petRoam'] as const) if (typeof patch[key] === 'boolean') settings[key] = patch[key];
       if (patch.enabled && typeof patch.enabled === 'object') for (const id of providerIds) if (typeof patch.enabled[id] === 'boolean') {
         if(settings.enabled[id]!==patch.enabled[id])diagnostics?.sourceToggle(id,patch.enabled[id]);
@@ -318,7 +322,7 @@ function installHandlers() {
       const file=process.platform==='win32'?path.join(homedir(),'AppData/Local/Programs/Antigravity/Antigravity.exe'):process.platform==='darwin'?'/Applications/Antigravity.app':null;
       if(!file)return {ok:false,message:'請自行開啟 Antigravity，在其中登出並切換 Google 帳號'};
       const error=await shell.openPath(file);if(error)return {ok:false,message:'請自行開啟 Antigravity，在其中登出並切換 Google 帳號'};
-      poller.identityChanged('gemini');usageHistory.boundary('gemini');providers.beginAntigravitySwitch();settings.enabled.gemini=true;poller.setEnabled('gemini',true);saveSettings();await poller.signedOut('gemini');void poller.authenticated('gemini');publish();return {ok:true};
+      poller.identityChanged('gemini');usageHistory.boundary('gemini');providers.beginAntigravitySwitch();poller.clearRateLimit('gemini');settings.enabled.gemini=true;poller.setEnabled('gemini',true);saveSettings();await poller.signedOut('gemini');void poller.authenticated('gemini');publish();return {ok:true};
     },
     'submit-code': (_event: any, raw: unknown, code: unknown) => accounts.has(raw)?accounts.submit(raw,code):connections.submitCode(validateId(raw), code),
   })) {
@@ -355,7 +359,8 @@ else {
     const web=demo?undefined:new ClaudeWebSession(path.join(app.getPath('userData'),'claude-web','primary'),t);
     if(web&&!testing)diagnostics.webMigration(await web.importValidation(path.join(app.getPath('appData'),'quota-pebble-web-validation','verified-session.bin')).catch(()=>'failed'));
     providers = new Providers(new Gemini(new GeminiVault(app.getPath('userData'), safeStorage)), () => settings.googleSource,undefined,web);
-    poller = new Poller(id => demo ? Promise.resolve(demoReading(id)) : providers.read(id), publish,Date.now,(id,reading,time)=>{usageHistory.record(id,reading,time,id==='claude'?600000:120000);petGrowth.record(id,reading,time);});if(!demo)poller.setMinimumInterval('claude',900000);
+    providers.keepAntigravityChoice(settings.antigravityApp===true,()=>{settings.antigravityApp=true;saveSettings();});
+    poller = new Poller(id => demo ? Promise.resolve(demoReading(id)) : providers.read(id), publish,Date.now,(id,reading,time)=>{usageHistory.record(id,reading,time,id==='claude'?600000:120000);petGrowth.record(id,reading,time);});if(!demo){/* The web login answers from its own 15-minute cache. */poller.setMinimumInterval('claude',900000,()=>poller.states.claude.status==='ready'&&!poller.states.claude.reading?.via);paceAntigravity();}
     if(!demo){try{const limits=JSON.parse(readFileSync(path.join(app.getPath('userData'),'provider-cooldowns.json'),'utf8'));if(web&&limits.claude?.source!=='claude-web-v1')delete limits.claude;poller.restoreRateLimits(limits);}catch{/* No prior cooldowns. */}}
     connections = new Connections(providers, poller, openAuthUrl, publish, () => {
       if (!quitting && win && !win.isDestroyed()) { setExpanded(true); win.show(); win.focus(); }
@@ -373,10 +378,13 @@ else {
       const timer=setTimeout(()=>{if(!quitting){if(id==='claude')void poller.refresh('claude',true);else void accounts.refreshAccount(id);}},5500);timer.unref();
     },publish);
     credentialWatch = new CredentialWatch({
+      claude: [path.join(claudeCodePlaces().directory(), '.credentials.json')],
       gemini: [path.join(app.getPath('userData'), 'gemini-session.bin'), path.join(homedir(), '.gemini', 'oauth_creds.json')],
     }, async (id, modifiedAt) => {
       if (!poller.states[id].enabled || connections.states[id]?.pending) return;
       const state = poller.states[id];
+      // Claude Code renews its login every few hours. Read again only if that was missing.
+      if (id === 'claude') { if (state.status !== 'ready') await poller.refresh(id, true); return; }
       if (state.status === 'ready' && state.updatedAt && Date.parse(state.updatedAt) >= modifiedAt) return;
       await poller.authenticated(id);
       if (poller.states[id].status === 'ready') { connections.states[id] = { pending: false, phase: 'ready', message: '已偵測到登入更新，配額已自動同步' }; publish(); }
@@ -426,11 +434,14 @@ else {
     if (!demo) await credentialWatch.scan();
     void poller.tick();
     void accounts.tick();
-    if(!demo&&!testing)autoReconnect=new AutoReconnect(path.join(app.getPath('userData'),'auto-reconnect.json'),id=>{if(id==='claude'){poller.identityChanged('claude');usageHistory.gap('claude','auth');return connections.prepareClaude();}return accounts.prepareLogin(id);});
+    if(!demo&&!testing)autoReconnect=new AutoReconnect(path.join(app.getPath('userData'),'auto-reconnect.json'),id=>{if(id==='claude'){/* Claude Code has its own sign-in. */if(!providers.claudeWebBound)return Promise.resolve();poller.identityChanged('claude');usageHistory.gap('claude','auth');return connections.prepareClaude();}return accounts.prepareLogin(id);});
     interval = setInterval(() => { if(!paused&&autoReconnect){const current=snapshot();void autoReconnect.check(current.providers as any,Object.values(current.auth).some((a:any)=>a?.pending)).catch(()=>{});} if (!paused) { if (!demo) void credentialWatch.scan(); if(!demo&&settings.enabled.gemini&&settings.googleSource==='antigravity'&&providers.waitingForAntigravityAccount)void poller.authenticated('gemini'); void poller.tick();void accounts.tick(); }
       if(!demo&&morningHello){const current:any=snapshot();void morningHello.tick(settings.morningHelloEnabled,settings.morningHelloTime,['claude',...current.accounts.map((a:any)=>a.id)].map((id:string)=>({id,state:current.providers[id],pending:current.auth[id]?.pending})),paused);}
     }, 5000);
   });
-  app.on('before-quit', () => { clearInterval(pointerTimer);stopFullscreen?.();quitting = true;petMessageWindow?.close();petMessages?.close(); taskBubble?.close();taskMonitor?.close();clearInterval(interval);clearInterval(topTimer); clearTimeout(dragTimer); accounts?.close();providers?.close(); globalShortcut.unregisterAll(); saveSettings(); });
+  let chromeClosed=false;
+  app.on('before-quit', event => { if(chromeClosed)return; clearInterval(pointerTimer);stopFullscreen?.();quitting = true;petMessageWindow?.close();petMessages?.close(); taskBubble?.close();taskMonitor?.close();clearInterval(interval);clearInterval(topTimer); clearTimeout(dragTimer); const closing=Promise.all([accounts?.close(),providers?.close()]); globalShortcut.unregisterAll(); saveSettings();
+    // Wait for the hidden Chrome, or it would live on and lock its profile.
+    event.preventDefault();void Promise.race([closing.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,4000))]).then(()=>{chromeClosed=true;app.quit();}); });
   app.on('window-all-closed', () => { if (quitting) app.quit(); });
 }

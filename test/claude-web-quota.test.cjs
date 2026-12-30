@@ -72,3 +72,8 @@ test('403 challenge stops without login loops or HTML parsing',async()=>{const {
 test('unrelated organization never requests usage',async()=>{const {source,calls}=fixture({respond:route=>json(route==='/api/account'?{uuid:'a'}:[])});await assert.rejects(source.read(org),e=>e.code==='auth');assert.equal(calls.length,2);});
 test('account switch during query never publishes a reading',async()=>{let accounts=0;const {source}=fixture({respond:route=>json(route==='/api/account'?{uuid:++accounts===1?'a':'b'}:route==='/api/organizations'?[{uuid:org}]:{five_hour:{utilization:12}})});await assert.rejects(source.read(org),e=>e.code==='auth');});
 test('HTML and oversized payloads do not become quota data',async()=>{for(const response of [new Response('<html>login</html>',{headers:{'content-type':'text/html'}}),new Response('x'.repeat(1024*1024+1),{headers:{'content-type':'application/json'}})]){const {source}=fixture({respond:()=>response});await assert.rejects(source.read(org),e=>e.code==='schema');}});
+test('a cached web reading is not reused once one of its windows has reset',async()=>{
+ let now=1e12,calls=0;const source=new ClaudeWebQuota(async url=>{calls++;const route=new URL(url).pathname;return json(route==='/api/account'?{uuid:'account-a'}:route==='/api/organizations'?[{uuid:org,name:'Team'}]:{five_hour:{utilization:90,resets_at:new Date(1e12+6*60000).toISOString()}});},()=>now);
+ await source.read(org);now+=5*60000;await source.read(org);assert.equal(calls,4);
+ now+=2*60000;await source.read(org);assert.equal(calls,8);
+});

@@ -64,3 +64,31 @@ read-only collectors are independently implemented. Their runtimes, Hook
 integrations, transcript exporters and assets are not bundled.
 
 fast-xml-parser (https://github.com/NaturalIntelligence/fast-xml-parser), MIT, is bundled for bounded RSS/Atom parsing. Its license and those of its production dependencies are retained in node_modules inside the package.
+
+## Orca
+
+The quota rules (which number is shown, rounding, colours, how long an old reading
+is kept, retry delays, and how each service's answer is read) are adapted from Orca,
+https://github.com/stablyai/orca, commit aa5d0a7a. Orca itself is not bundled.
+
+MIT License
+
+Copyright (c) 2026 Lovecast Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

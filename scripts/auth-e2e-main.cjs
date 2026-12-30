@@ -21,7 +21,7 @@ const makeClient = () => {
     return { tokens:{ access_token:'TEST-GOOGLE-NOT-REAL', refresh_token:'TEST-REFRESH-NOT-REAL', expiry_date:Date.now()+3600000 } };
   };
   client.getAccessToken = async () => ({ token:client.credentials.access_token });
-  client.request = async ({ url }) => ({ data:url.endsWith(':loadCodeAssist') ? { cloudaicompanionProject:'fixture-project', currentTier:{ name:'Test' } } : { buckets:[{modelId:'gemini-test-pro',remainingFraction:.6,resetTime:'2026-11-01T00:00:00Z'}] } });
+  client.request = async ({ url }) => ({ data:url.endsWith(':loadCodeAssist') ? { cloudaicompanionProject:'fixture-project', currentTier:{ name:'Test' } } : { buckets:[{modelId:'gemini-test-pro',remainingFraction:.6,resetTime:new Date(Date.now()+864e5).toISOString()}] } });
   return client;
 };
 const read = Providers.prototype.read;
