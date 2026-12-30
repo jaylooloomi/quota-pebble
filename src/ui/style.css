@@ -331,6 +331,10 @@ footer{display:grid;grid-template-columns:minmax(0,1fr) 176px minmax(0,1fr);colu
 @media(prefers-reduced-motion:reduce){#add-account-toggle{transition:none}}
 #add-account-form{padding:12px;border:1px solid #3c424a;border-radius:10px;margin-top:8px;background:#191c20;font-size:11px}
 #add-account-form label{display:flex;flex-direction:column;gap:7px}#add-account-form input{padding:8px;background:#242830;border:1px solid #565e69;border-radius:6px;color:#fff;min-width:0}
+#add-account-form .account-kind{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 10px;padding:0;border:0}.account-kind legend{padding:0;margin-bottom:7px}
+#add-account-form .account-kind label{flex-direction:row;align-items:center;justify-content:center;gap:6px;padding:8px 4px;border:1px solid #3c424a;border-radius:7px;color:#b2bac7;cursor:pointer}
+#add-account-form .account-kind input{position:absolute;width:1px;height:1px;opacity:0;padding:0}.account-kind img{width:15px;height:15px}
+#add-account-form .account-kind label:hover{background:#242830}#add-account-form .account-kind label:has(:checked){background:#2c313b;border-color:#8c9ad6;color:#fff}#add-account-form .account-kind label:has(:focus-visible){outline:2px solid #a6b4f5;outline-offset:2px}
 #add-account-form p{line-height:1.6;color:#b2bac7}#add-account-form button{padding:7px 12px;background:#343a45;border-radius:6px;font-size:11px;margin-right:6px}
 .account-count{position:absolute;top:1px;right:4px;font-size:8px;line-height:12px;min-width:12px;text-align:center;color:#efb597;background:#24201c;border-radius:6px}
 .remove-confirm{flex-basis:100%;font-size:10px;line-height:1.5;text-align:right}.remove-confirm p{margin:6px 0}.remove-confirm button{margin-left:6px}
@@ -417,7 +421,7 @@ html:not([lang="zh-TW"]) .bar .mini-value.unknown,html:not([lang="zh-TW"]) .bar 
 .segmented button:hover,.view-tabs button:hover{color:#fff}
 .segmented button:focus-visible,.view-tabs button:focus-visible{outline:2px solid #a6b4f5;outline-offset:1px}
 @media(prefers-reduced-motion:reduce){.segmented button,.view-tabs button{transition:none}}
-.card[data-provider^="claude-account-"] .provider-identity h2{font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.card[data-provider*="-account-"] .provider-identity h2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px;line-height:20px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
 
 .pet-sprite[data-actor=octopus]{background-image:none}.pet-sprite[data-actor=octopus] .pet-canvas{display:block}
 

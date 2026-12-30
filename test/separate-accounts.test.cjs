@@ -1,0 +1,105 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {AgyAccount,CodexAccount,agySignInAnswer,agySignInLink,separateEnvironment}=require('../dist/separate-accounts');
+const {Accounts}=require('../dist/accounts');
+const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'separate-')),remove=dir=>fs.promises.rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+const alive=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};
+const agy=(home,env={},timeouts)=>new AgyAccount(home,()=>({file:process.execPath,args:[path.join(__dirname,'fixtures/agy-login.cjs')],env:{...process.env,GEMINI_API_KEY:'main',...env}}),timeouts);
+const codex=(home,starts,finish='')=>new CodexAccount(home,()=>({file:process.execPath,args:[path.join(__dirname,'fixtures/codex-login.cjs')],env:{...process.env,OPENAI_API_KEY:'main',STARTS:starts,FINISH:finish}}));
+const token=home=>path.join(home,'.gemini/antigravity-cli/antigravity-oauth-token');
+// Signs in and answers with this code as soon as agy asks for one.
+const signIn=(account,code,opened=[])=>account.login('gemini',async url=>{opened.push(url);},p=>{if(p.codeRequired)account.submitCode('gemini',code);});
+test('a separate home replaces every spelling of the main one',()=>{
+  assert.deepEqual(separateEnvironment({UserProfile:'main',Path:'p',openai_api_key:'k'},['OPENAI_API_KEY'],{USERPROFILE:'own'}),{Path:'p',USERPROFILE:'own'});
+});
+test('only the official Google sign-in is opened, and it asks which account',()=>{
+  const link='https://accounts.google.com/o/oauth2/auth?prompt=consent&response_type=code&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=s';
+  assert.equal(new URL(agySignInLink('  '+link+'  ')).searchParams.get('prompt'),'select_account consent');
+  for(const bad of [link.replace('accounts.google.com','accounts.google.com.evil.test'),link.replace('antigravity.google','evil.test'),link.replace('https:','http:'),link+'&redirect_uri=https%3A%2F%2Fevil.test',link.replace('&state=s',''),'see '+link])assert.equal(agySignInLink(bad),null,bad);
+  assert.equal(agySignInAnswer(' 4/abc_- '),'4/abc_-');assert.ok(agySignInAnswer('https://antigravity.google/oauth-callback?code=4%2Fabc&state=s'));
+  for(const bad of ['','a\nb','a b','https://evil.test/?code=a','https://antigravity.google/oauth-callback?error=x',null])assert.equal(agySignInAnswer(bad),null);
+});
+test('two Antigravity accounts sign in and show their own quota',async()=>{
+  const homes=[temp(),temp()],[a,b]=homes.map(home=>agy(home)),opened=[];
+  try{
+    await assert.rejects(a.read('gemini'),{code:'auth'});
+    await Promise.all([signIn(a,'20',opened),signIn(b,'70',opened)]);assert.equal(opened.length,2);
+    assert.deepEqual((await Promise.all([a.read('gemini'),b.read('gemini')])).map(r=>Math.round(r.windows[0].usedPercent)),[20,70]);
+    await a.logout();await assert.rejects(a.read('gemini'),{code:'auth'});assert.ok(await b.read('gemini'));
+  }finally{await Promise.all(homes.map(remove));}
+});
+test('changing the Antigravity account keeps the old login until the new one is there',async()=>{
+  const home=temp(),a=agy(home,{},{login:20000,code:300});
+  try{
+    await signIn(a,'20');
+    await assert.rejects(signIn(a,'bad'),{message:'授權碼不正確或已過期，請重新登入'});assert.equal(fs.readFileSync(token(home),'utf8'),'20');
+    await assert.rejects(signIn(a,'slow'),{message:/逾時/});assert.equal(fs.readFileSync(token(home),'utf8'),'20');
+    await assert.rejects(a.login('gemini',async()=>{a.cancelLogin();}),{message:'登入已取消'});assert.equal(fs.readFileSync(token(home),'utf8'),'20');
+    await signIn(a,'30');assert.equal(fs.readFileSync(token(home),'utf8'),'30');assert.deepEqual(fs.readdirSync(path.dirname(token(home))),['antigravity-oauth-token']);
+    // Pebble ended while a sign-in was open.
+    fs.renameSync(token(home),token(home)+'.kept');assert.equal(Math.round((await agy(home).read('gemini')).windows[0].usedPercent),30);
+  }finally{await remove(home);}
+});
+test('signing out or in again waits for a running read, which could bring the old login back',async()=>{
+  const home=temp(),mark=path.join(temp(),'mark'),started=async()=>{while(!fs.existsSync(mark))await new Promise(r=>setTimeout(r,20));};
+  try{
+    await signIn(agy(home),'20');const a=agy(home,{SLOW:mark});
+    let reading=a.read('gemini');await started();const change=signIn(a,'30');await Promise.all([reading,change]);assert.equal(fs.readFileSync(token(home),'utf8'),'30');
+    fs.rmSync(mark);reading=a.read('gemini');await started();await Promise.all([a.logout(),reading]);assert.equal(fs.existsSync(token(home)),false);
+  }finally{await remove(home);}
+});
+test('each Antigravity sign-in has its own identity, so usage of two accounts is never mixed',async()=>{
+  const home=temp(),a=agy(home),identity=async x=>(await x.read('gemini')).identityKey;
+  try{
+    await signIn(a,'20');const first=await identity(a);assert.ok(first);assert.equal(await identity(agy(home)),first);
+    await assert.rejects(signIn(a,'bad'));assert.equal(await identity(a),first);
+    await signIn(a,'30');assert.notEqual(await identity(a),first);
+  }finally{await remove(home);}
+});
+test('closing an Antigravity account waits until its programs have ended',async()=>{
+  const home=temp(),mark=path.join(temp(),'mark'),started=async()=>{while(!fs.existsSync(mark))await new Promise(r=>setTimeout(r,20));};
+  try{
+    await signIn(agy(home),'20');const a=agy(home,{SLOW:mark,STUBBORN:'1'});let ended=0;const count=()=>{ended++;};
+    a.read('gemini').then(count,count);await started();await a.close();assert.equal(ended,1);
+    const login=a.login('gemini',async()=>{void a.close();});
+    await assert.rejects(login,{message:'登入已取消'});await a.close();assert.equal(fs.readFileSync(token(home),'utf8'),'20');
+  }finally{await remove(home);}
+});
+test('an agy that cannot sign in says to update it, and an unasked code is refused',async()=>{
+  const home=temp(),a=agy(home,{NO_LINK:'1'});
+  try{await assert.rejects(signIn(a,'1'),{code:'missing_cli'});assert.throws(()=>a.submitCode('gemini','1'));await assert.rejects(new AgyAccount(home,()=>null).login('gemini',async()=>{}),{code:'missing_cli'});}finally{await remove(home);}
+});
+test('two Codex accounts sign in, show their own quota and leave no program behind',async()=>{
+  const homes=[temp(),temp()],starts=path.join(temp(),'starts'),[a,b]=[codex(homes[0],starts,'aa'),codex(homes[1],starts,'bbbbb')];
+  try{
+    await assert.rejects(a.read('codex'),{code:'auth'});assert.equal(fs.existsSync(starts),false,'nothing starts without a login');
+    const opened=[];await Promise.all([a,b].map(x=>x.login('codex',async url=>{opened.push(url);})));assert.equal(opened.length,2);
+    const [ra,rb]=await Promise.all([a.read('codex'),b.read('codex')]);assert.deepEqual([ra.windows[0].usedPercent,rb.windows[0].usedPercent],[2,5]);assert.notEqual(ra.identityKey,rb.identityKey);
+    await a.logout();await assert.rejects(a.read('codex'),{code:'auth'});assert.ok(await b.read('codex'));
+    const pids=fs.readFileSync(starts,'utf8').trim().split('\n').map(Number);
+    for(let i=0;i<30&&pids.some(alive);i++)await new Promise(r=>setTimeout(r,100));
+    assert.deepEqual(pids.filter(alive),[]);
+  }finally{await Promise.all(homes.map(remove));}
+});
+test('a Codex sign-in can be cancelled and started again',async()=>{
+  const home=temp(),starts=path.join(temp(),'starts'),a=codex(home,starts);
+  try{
+    for(let i=0;i<2;i++)await assert.rejects(a.login('codex',async()=>{setTimeout(()=>a.cancelLogin(),20);}),{message:'登入已取消'});
+    const closing=a.login('codex',async()=>{void a.close();});await assert.rejects(closing);
+  }finally{await remove(home);}
+});
+test('accounts of every service keep their own kind, folder and login across restarts',async()=>{
+  const root=temp(),made=[],factory=(dir,kind)=>{const s={dir,kind,read:async id=>{assert.equal(id,kind);s.reads=(s.reads??0)+1;return {provider:kind,plan:null,source:'x',windows:[{id:'w',label:'w',usedPercent:made.indexOf(s)+1,resetsAt:null}]};},login:async(id,open)=>{assert.equal(id,kind);if(s.hold)await s.hold;},submitCode(id){s.code=id;},cancelLogin(id){s.cancelled=id;},logout:async id=>{s.out=id;},close:async()=>{}};made.push(s);return s;};
+  const create=()=>new Accounts(root,factory,async()=>{},()=>{},()=>{});let a=create();
+  try{
+    const ids=['claude','codex','gemini'].map(kind=>a.add('My '+kind,kind));assert.throws(()=>a.add('x','other'));
+    await a.tick();let s=a.snapshot();
+    assert.deepEqual(s.accounts.map(x=>[x.id.split('-')[0],x.provider]),[['claude','claude'],['codex','codex'],['gemini','gemini']]);
+    assert.deepEqual(ids.map(id=>[s.providers[id].provider,s.providers[id].reading.windows[0].usedPercent]),[['claude',1],['codex',2],['gemini',3]]);
+    let release;made[2].hold=new Promise(r=>release=r);const login=a.prepareLogin(ids[2]);assert.equal(a.snapshot().auth[ids[2]].pending,true);
+    const before=made[2].reads;await a.tick(true);assert.equal(made[2].reads,before,'not read while signing in');
+    a.submit(ids[2],'c');a.cancel(ids[2]);assert.deepEqual([made[2].code,made[2].cancelled],['gemini','gemini']);release();await login;assert.equal(a.snapshot().auth[ids[2]].phase,'ready');
+    await assert.rejects(a.hello(ids[1],root));await a.logout(ids[1]);assert.equal(made[1].out,'codex');assert.equal(a.snapshot().enabled[ids[1]],false);
+    await a.close();a=create();assert.deepEqual(a.snapshot().accounts.map(x=>x.provider),['claude','codex','gemini']);
+    await a.remove(ids[2]);assert.equal(fs.existsSync(path.join(root,ids[2])),false);
+  }finally{await a.close();await remove(root);}
+});

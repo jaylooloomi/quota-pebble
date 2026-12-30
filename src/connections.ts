@@ -31,6 +31,10 @@ export class Connections {
       this.states.claude={pending:false,phase:'error',message:error instanceof ProviderError?error.message:'Chrome 登入未完成，請重試'};this.changed();}}
   continueClaude(){if(this.states.claude?.phase!=='web_login')return;this.states.claude.pending=false;return this.login('claude');}
   cancellation?:Promise<void>;
+  cancelWaiting(id:ProviderId){
+    if(this.states[id]?.phase!=='waiting')return false;
+    delete this.states[id];this.changed();return true;
+  }
   cancelPreparation(){
     if(this.states.claude?.phase!=='web_login')return false;
     if(this.service.usesClaudeWeb){
@@ -43,6 +47,12 @@ export class Connections {
   }
   async login(id: ProviderId) {
     if (this.states[id]?.pending) return;
+    if(this.logoutJob){
+      const waiting:ConnectionState={pending:true,phase:'waiting',message:'正在等待登出完成'};
+      this.states[id]=waiting;this.changed();
+      await this.logoutJob.catch(()=>{});
+      if(this.states[id]!==waiting)return;
+    }
     this.states[id] = { pending: true, phase: 'authorizing', message: '等待瀏覽器授權，完成後會自動同步配額…' };
     this.changed();
     const progress = (info: LoginProgress) => {
@@ -55,7 +65,7 @@ export class Connections {
     };
     try {
       await this.service.login(id, async url => { progress({ browserUrl: url }); await this.open(url); }, progress);
-      if(id==='claude')this.connected?.();
+      this.connected?.();
       this.states[id] = { pending: true, phase: 'syncing', message: '授權完成，正在自動同步配額…' };
       this.changed(); this.focus();
       await this.poller.authenticated(id);

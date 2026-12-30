@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('quota', {
   onNotchPointer:(fn:(point:{x:number,y:number}|null)=>void)=>ipcRenderer.on('notch-pointer',(_event,point)=>fn(point)),
   notchHit:(inside:boolean)=>ipcRenderer.invoke('notch-hit',inside),
   getState: () => ipcRenderer.invoke('get-state'),
-  addAccount: (label:string) => ipcRenderer.invoke('account-add',label),
+  addAccount: (label:string,provider:string) => ipcRenderer.invoke('account-add',label,provider),
   renameAccount: (id:string,label:string) => ipcRenderer.invoke('account-rename',id,label),
   retryCleanup: (id:string) => ipcRenderer.invoke('retry-cleanup',id),
   removeAccount: (id:string) => ipcRenderer.invoke('account-remove',id),
