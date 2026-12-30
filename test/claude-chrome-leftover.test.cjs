@@ -164,3 +164,26 @@ test('Windows exclusive locks allow prompt logout, removal and switch cleanup re
     assert.ok(!fs.existsSync(dir));
   }
 });
+
+test('slow logout finishes before a replacement login survives restart',async t=>{
+  const root=folder({version:1,partition:'persist:pebble-claude-web-'+uuid,org:uuid});
+  const web=new ClaudeWebSession(root);let release,opened=0;
+  web.active={chrome:{close:()=>new Promise(resolve=>release=resolve)}};
+  t.mock.method(ClaudeChromeLogin.prototype,'start',async()=>{opened++;});
+  const logout=web.logout();await new Promise(r=>setImmediate(r));
+  const prepare=web.prepare();await new Promise(r=>setImmediate(r));assert.equal(opened,0);
+  release();await logout;await prepare;assert.equal(opened,1);
+  const partition=web.pending.partition;
+  web.pending={partition,source:{organizations:async()=>[{id:uuid}],read:async()=>({identityKey:'B'})},session:{cookies:{get:async()=>[],flushStore:async()=>{}}}};
+  await web.login();const restarted=new ClaudeWebSession(root);assert.equal(restarted.account.identity,'B');
+  await restarted.retryCleanup();assert.equal(new ClaudeWebSession(root).account.identity,'B');
+});
+test('cancel during previous cleanup never opens a login window',async t=>{
+  const root=folder(),web=new ClaudeWebSession(root);let release,opened=0;
+  t.mock.method(ClaudeChromeLogin.prototype,'start',async()=>{opened++;});
+  web.queue({partition:'persist:pebble-claude-web-'+uuid});
+  web.retryCleanup=()=>new Promise(r=>release=r);
+  const opening=web.prepare();await web.cancel();release();await opening;
+  assert.equal(opened,0);const restarted=new ClaudeWebSession(root);await restarted.retryCleanup();
+  assert.equal(new ClaudeWebSession(root).cleanupPending,false);
+});

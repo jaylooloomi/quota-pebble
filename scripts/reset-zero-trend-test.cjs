@@ -7,7 +7,7 @@ const {_electron}=require('playwright'),assert=require('node:assert/strict'),fs=
  for(const locale of ['zh-TW','en','ja','ko']){await app.evaluate(({BrowserWindow},locale)=>{global.resetUI.settings.locale=locale;BrowserWindow.getAllWindows()[0].webContents.send('state',global.resetUI);},locale);await trend.locator('svg').waitFor();assert.match(await trend.locator('.trend-start').textContent(),/0%/);assert.match(await trend.locator('.trend-current').textContent(),/5%/);assert.equal(await trend.locator('.trend-change-number').textContent(),'+5.0');assert.equal(await trend.locator('.trend-reset-anchor').count(),1);assert.ok(await trend.locator('.trend-line').count()>=2,'reset breaks old and new cycles');await trend.locator('svg').evaluate(e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true})));assert.match(await trend.locator('.trend-tooltip').textContent(),/\+5/);await trend.locator('svg').evaluate(e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));await p.screenshot({path:out+'/'+locale+'.png'});assert.equal(await trend.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);}
  await app.evaluate(({BrowserWindow})=>{
    const s=global.resetUI;
-   s.providers.codex.reading.windows[0].resetsAt=new Date(Date.now()-1).toISOString();
+   s.providers.codex.reading.windows[0].resetsAt=new Date(Date.now()-86400000).toISOString();
    BrowserWindow.getAllWindows()[0].webContents.send('state',s);
  });
  await trend.locator('.trend-current').filter({hasText:'0%'}).waitFor({timeout:5000});

@@ -18,7 +18,7 @@ export class Accounts {
   constructor(private root:string,private factory:(directory:string)=>Service,private open:(url:string)=>Promise<void>,private changed:()=>void,private focus:()=>void,private observed?:(id:string,reading:Reading,time:string)=>void){
     this.file=path.join(root,'accounts.json');
     try{checkProfilePath(root);mkdirSync(root,{recursive:true,mode:0o700});}
-    catch{this.blocked='登入資料夾無法安全存取';return;}
+    catch{this.blocked='登入資料夾無法安全存取，請還原為非連結資料夾後重開';return;}
     let saved:any=[];try{saved=JSON.parse(readFileSync(this.file,'utf8'));}catch{}
     if(Array.isArray(saved))for(const raw of saved.slice(0,20)){
       if(!validId(raw?.id)||typeof raw.label!=='string'||!raw.label.trim()||raw.label.length>24||this.entries.has(raw.id))continue;
@@ -34,7 +34,10 @@ export class Accounts {
     if(service instanceof Providers)poller.setMinimumInterval('claude',service.usesClaudeWeb?900000:600000);
     poller.states.codex.enabled=false;poller.states.gemini.enabled=false;poller.states.claude.enabled=profile.enabled;
     const limits:any=profile.limits;if(service instanceof Providers&&service.usesClaudeWeb&&limits?.claude?.source!=='claude-web-v1')poller.restoreRateLimits({});else poller.restoreRateLimits(limits);
-    const connections=new Connections(service,poller,this.open,()=>{if(this.entries.has(profile.id))this.changed();},this.focus);
+    const connections=new Connections(service,poller,this.open,()=>{if(this.entries.has(profile.id))this.changed();},this.focus,()=>{
+      if(profile.removing)return;
+      profile.enabled=true;poller.setEnabled('claude',true);this.save();
+    });
     this.entries.set(profile.id,{profile,service,poller,connections,removed:false});
   }
   private save(){
@@ -77,12 +80,18 @@ export class Accounts {
   reopen(id:unknown){return this.entry(id).connections.reopen('claude');}
   cancel(id:unknown){const e=this.entry(id);return e.connections.cancelPreparation()?e.connections.cancellation:e.service.cancelLogin('claude');}
   retryCleanup(id:unknown){const service=this.entry(id).service;if(service instanceof Providers)return service.retryClaudeCleanup();}
-  async logout(id:unknown){const e=this.entry(id);if(e.connections.states.claude?.pending)throw new ProviderError('auth','請先取消或完成目前的登入');await e.service.logout('claude');e.profile.enabled=false;e.poller.setEnabled('claude',false);await e.poller.signedOut('claude');delete e.connections.states.claude;this.save();this.changed();}
+  async logout(id:unknown){const e=this.entry(id);if(e.connections.states.claude?.pending)throw new ProviderError('auth','請先取消或完成目前的登入');return e.connections.finishLogout(async()=>{
+      await e.service.logout('claude');
+      e.profile.enabled=false;e.poller.setEnabled('claude',false);await e.poller.signedOut('claude');
+      if(!e.connections.states.claude?.pending)delete e.connections.states.claude;
+      this.save();this.changed();
+    });
+  }
   async remove(id:unknown){
     const e=this.entry(id);
     if(e.service instanceof Providers&&e.service.claudeBlocked)throw new ProviderError('auth',e.service.claudeBlocked);
     e.profile.removing=true;e.profile.enabled=false;this.save();
-    e.service.cancelLogin('claude');e.poller.setEnabled('claude',false);await e.poller.signedOut('claude');await e.service.close();
+    await this.cancel(id);e.poller.setEnabled('claude',false);await e.poller.signedOut('claude');await e.service.close();
     const directory=this.directory(e.profile.id);checkProfilePath(directory);
     await rm(directory,{recursive:true,force:true,maxRetries:0});
     e.removed=true;this.entries.delete(e.profile.id);this.save();this.changed();

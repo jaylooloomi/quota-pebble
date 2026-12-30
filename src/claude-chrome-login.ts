@@ -62,10 +62,11 @@ async function closeLeftoverChrome(directory:string){
     }`;
   const shell=path.join(process.env.SystemRoot||'C:/Windows','System32/WindowsPowerShell/v1.0/powershell.exe');
   const result=await promisify(execFile)(shell,['-NoProfile','-NonInteractive','-Command',script],{
-    windowsHide:true,timeout:8000,env:{...process.env,PEBBLE_DIR:path.resolve(directory),PEBBLE_OWNER:owner.id,
+    windowsHide:true,timeout:20000,env:{...process.env,PEBBLE_DIR:path.resolve(directory),PEBBLE_OWNER:owner.id,
       PEBBLE_IMAGE:findChrome(),PEBBLE_PARENT:String(owner.pid),PEBBLE_STARTED:owner.started?String(owner.started):''}
   }).catch(()=>null);
-  if(!result||result.stdout.trim()==='busy')throw new ProviderError('network','Chrome 登入資料仍在使用中');
+  if(!result)throw new ProviderError('network','無法確認 Chrome 狀態，請稍後重試');
+  if(result.stdout.trim()==='busy')throw new ProviderError('network','Chrome 登入資料仍在使用中');
 }
 // Deletes a profile Pebble made for one sign-in, and with it the session cookies.
 export async function deleteChromeProfile(directory:string){

@@ -31,13 +31,14 @@ export class Providers {
     if(claudeConfigDir)this.claudeLogin=new ClaudeLogin(()=>this.claudeCommand());
   }
   get usesClaudeWeb(){return !!this.claudeWeb;}
+  async claudeConfigIdentity(){return (await this.claudeCode.account())?.identity??'missing';}
   async matchesClaudeLogin(identity:string,credentialsChanged:boolean){
     return this.claudeCode.matches(identity,credentialsChanged);
   }
   get claudeBlocked(){return this.claudeWeb?.blocked;}
   retryClaudeCleanup(){return this.claudeWeb?.retryCleanup();}
   get claudeCleanupPending(){return !!this.claudeWeb?.cleanupPending;}
-  get claudeWebBound(){return !!this.claudeWeb?.account;}
+  get claudeWebBound(){return !this.claudeBlocked&&!!this.claudeWeb?.account;}
   async prepareClaudeWeb(){if(!this.claudeWeb)return false;await this.claudeWeb.prepare();return true;}
   reopenClaudeWeb(){this.claudeWeb?.reopen();}
   waitClaudeWeb(){return this.claudeWeb?.waitForChromeLogin?.();}
@@ -61,7 +62,8 @@ export class Providers {
   private async readClaude(): Promise<Reading> {
     const web = this.claudeWeb;
     if (!web) return this.claudeCode.read();
-    if (web.blocked || this.claudeConfigDir || web.signedOut) return web.read();
+    if(web.blocked&&!this.claudeConfigDir)return this.claudeCode.read();
+    if (this.claudeConfigDir || web.signedOut) return web.read();
     const own = await this.claudeCode.account(), bound = web.account;
     if (bound && (!bound.identity || !own || bound.org !== own.org || bound.identity !== own.identity)) return web.read();
     try {

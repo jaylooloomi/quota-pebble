@@ -175,6 +175,8 @@
 #notch .card.alone {grid-column:1/-1}
 #notch .card.trend-expanded,#notch .card.pace-expanded {grid-template-rows:auto auto}
 #notch .card:is(.trend-expanded,.pace-expanded) {padding-bottom:22px}
+/* Leave room for a wrapped trend legend on short displays. */
+#notch .trend-chart svg {max-height:clamp(120px,calc(100vh - 534px),180px)}
 #notch .card.trend-expanded>:is(.trend-link,.quota-details-link),#notch .card.trend-expanded .pace-link,#notch .card.pace-expanded .pace-link {display:none}
 #notch .card.pace-expanded>:is(.trend-link,.quota-details-link) {display:none}
 #notch #pace-details:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:24px;align-content:start}

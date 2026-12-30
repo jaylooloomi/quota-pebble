@@ -9,14 +9,33 @@ export class Connections {
   states: Partial<Record<ProviderId, ConnectionState>> = {};
   private urls = new Map<ProviderId, string>();
   constructor(private service: { usesClaudeWeb?:boolean;prepareClaudeWeb?():Promise<boolean>;reopenClaudeWeb?():void;waitClaudeWeb?():Promise<void>|undefined;cancelLogin?(id:ProviderId):void|Promise<void>;login(id: ProviderId, open: (url: string) => Promise<void>, progress: (value: LoginProgress) => void): Promise<void>; submitCode(id: ProviderId, code: unknown): void },
-    private poller: Poller, private open: (url: string) => Promise<void>, private changed: () => void, private focus: () => void) {}
-  async prepareClaude(){if(this.states.claude?.pending){this.service.reopenClaudeWeb?.();return;}this.states.claude={pending:true,phase:'web_login',canReopen:true,automatic:!!this.service.usesClaudeWeb,message:this.service.usesClaudeWeb?'請在 Chrome 登入 Claude；完成後會自動關閉專用視窗並同步配額。若未自動關閉，可手動關窗。':'先在 Claude 網頁登入要監控的帳號，再按「已登入正確帳號，繼續授權」。'};this.changed();try{if(this.service.usesClaudeWeb){await this.service.prepareClaudeWeb?.();const preparation=this.states.claude;void this.service.waitClaudeWeb?.()?.then(()=>{if(this.states.claude===preparation&&preparation?.phase==='web_login')return this.continueClaude();}).catch(error=>{if(this.states.claude!==preparation||preparation?.phase!=='web_login')return;this.states.claude={pending:false,phase:'error',message:error instanceof ProviderError?error.message:'Chrome 登入未完成，請重試'};this.changed();});return;}this.urls.set('claude','https://claude.ai/new');await this.open('https://claude.ai/new');}catch(error){this.service.cancelLogin?.('claude');this.states.claude={pending:false,phase:'error',message:error instanceof ProviderError?error.message:'Chrome 登入未完成，請重試'};this.changed();}}
+    private poller: Poller, private open: (url: string) => Promise<void>, private changed: () => void, private focus: () => void, private connected?:()=>void) {}
+  private logoutJob?:Promise<void>;
+  finishLogout(work:()=>Promise<void>){
+    if(!this.logoutJob)this.logoutJob=work().finally(()=>{this.logoutJob=undefined;});
+    return this.logoutJob;
+  }
+  async prepareClaude(){
+    if(this.states.claude?.pending){this.service.reopenClaudeWeb?.();return;}
+    this.states.claude={pending:true,phase:'web_login',canReopen:true,automatic:!!this.service.usesClaudeWeb,message:this.service.usesClaudeWeb?'請在 Chrome 登入 Claude；完成後會自動關閉專用視窗並同步配額。若未自動關閉，可手動關窗。':'先在 Claude 網頁登入要監控的帳號，再按「已登入正確帳號，繼續授權」。'};const preparation=this.states.claude;this.changed();
+    try{if(this.service.usesClaudeWeb){
+      if(this.logoutJob)await this.logoutJob.catch(()=>{});
+      if(this.cancellation)await this.cancellation;
+      if(this.states.claude!==preparation)return;
+      await this.service.prepareClaudeWeb?.();
+      if(this.states.claude!==preparation)return;
+      void this.service.waitClaudeWeb?.()?.then(()=>{if(this.states.claude===preparation&&preparation?.phase==='web_login')return this.continueClaude();}).catch(error=>{if(this.states.claude!==preparation||preparation?.phase!=='web_login')return;this.states.claude={pending:false,phase:'error',message:error instanceof ProviderError?error.message:'Chrome 登入未完成，請重試'};this.changed();});return;}this.urls.set('claude','https://claude.ai/new');await this.open('https://claude.ai/new');}catch(error){
+      if(this.states.claude!==preparation)return;
+      try{await this.service.cancelLogin?.('claude');}catch{error=new ProviderError('network','清理未完成，請稍後重試');}
+      if(this.states.claude!==preparation)return;
+      this.states.claude={pending:false,phase:'error',message:error instanceof ProviderError?error.message:'Chrome 登入未完成，請重試'};this.changed();}}
   continueClaude(){if(this.states.claude?.phase!=='web_login')return;this.states.claude.pending=false;return this.login('claude');}
   cancellation?:Promise<void>;
   cancelPreparation(){
     if(this.states.claude?.phase!=='web_login')return false;
     if(this.service.usesClaudeWeb){
-      this.cancellation=Promise.resolve(this.service.cancelLogin?.('claude')).catch(()=>{
+      this.cancellation=(async()=>this.service.cancelLogin?.('claude'))().catch(()=>{
+        if(this.states.claude)return;
         this.states.claude={pending:false,phase:'error',message:'清理未完成，請稍後重試'};
       }).finally(()=>this.changed());
     }
@@ -36,6 +55,7 @@ export class Connections {
     };
     try {
       await this.service.login(id, async url => { progress({ browserUrl: url }); await this.open(url); }, progress);
+      if(id==='claude')this.connected?.();
       this.states[id] = { pending: true, phase: 'syncing', message: '授權完成，正在自動同步配額…' };
       this.changed(); this.focus();
       await this.poller.authenticated(id);

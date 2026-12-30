@@ -51,16 +51,28 @@ export class Poller {
     this.inFlight.set(id, job);
     return job;
   }
-  async claudeLoginChanged(matches:(identity:string)=>Promise<boolean>,separateHistory:()=>void=()=>{}){
-    const s=this.states.claude,previous=s.reading;
+  private loginCheck=0;
+  private deferClaudeLogin(){
+    const s=this.states.claude;
+    if(s.reading&&!s.reading.via)return;
+    this.identityChanged('claude');
+    if(s.reading){Object.assign(s,{reading:null,updatedAt:null,status:'loading'});this.changed();}
+  }
+  async claudeLoginChanged(matches:(identity:string)=>Promise<boolean>,separateHistory:()=>void=()=>{},pending=false){
+    if(!this.states.claude.enabled||pending){
+      this.deferClaudeLogin();
+      return false as const;
+    }
+    const s=this.states.claude,previous=s.reading,check=++this.loginCheck;
+    const epoch=this.observationEpoch.get('claude');
     // An explicit web binding is independent of the CLI login.
     if(previous&&!previous.via)return;
     let failure:unknown;
     if(previous?.identityKey){
       try{if(await matches(previous.identityKey))return;}catch(error){failure=error;}
-      if(s.reading!==previous)return;
+      if(check!==this.loginCheck||epoch!==this.observationEpoch.get('claude'))return false as const;
     }
-    if(previous)separateHistory();
+    separateHistory();
     Object.assign(s,{reading:null,updatedAt:null,status:'loading',error:null});
     if(failure instanceof ProviderError&&failure.code==='rate_limit'){
       this.rateLimitUntil.set('claude',this.now()+failure.retryAfterMs);

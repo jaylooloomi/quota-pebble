@@ -195,8 +195,10 @@ function makeCards(){
         const note=card.querySelector('.logout-confirm p');note.setAttribute('role','alert');note.textContent=result.message||'登出未完成，請稍後重試';}render(next);}
     });
     card.querySelector('.cancel-login').addEventListener('click',async()=>{
-      try{await api.cancelLogin(id);}catch{/* The pending entry remains available for retry. */}
+      let failed=false;
+      try{failed=(await api.cancelLogin(id))?.ok===false;}catch{failed=true;}
       activeDetail=null;render(await api.getState());
+      if(failed){const notice=card.querySelector('.cleanup-note');notice.hidden=false;notice.querySelector('p').textContent='清理未完成，請稍後重試';}
     });
     card.querySelector('.provider-link').addEventListener('click',()=>api.openProvider(baseId(id)));
     card.querySelector('.reopen-login').addEventListener('click',()=>api.reopenLogin(id));

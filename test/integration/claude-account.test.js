@@ -48,6 +48,15 @@ if(process.versions.electron){
     const page=await app.firstWindow({timeout:15000});
     await page.waitForFunction(async()=> (await quota.getState()).providers.codex.status==='ready',null,{timeout:15000});
     const snapshot=()=>page.evaluate(()=>quota.getState());
+    const expectClaude=async(predicate,label,timeout=13000)=>{
+      const end=Date.now()+timeout;
+      do{
+        if(predicate((await snapshot()).providers.claude))return;
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }while(Date.now()<end);
+      assert.fail(label);
+    };
+    const waitForUsage=used=>expectClaude(c=>c.reading?.windows[0]?.usedPercent===used,'missing fixture quota '+used);
     if(mode==='offline-web'){
       assert.ok((await snapshot()).claudeWebBound);
       assert.equal((await snapshot()).providers.claude.reading,null);
@@ -62,20 +71,20 @@ if(process.versions.electron){
       return;
     }
     if(mode!=='switch'){
-      assert.ok((await snapshot()).claudeBlocked);
+      const blocked=(await snapshot()).claudeBlocked;
+      assert.match(blocked,mode==='junction'?/非連結/:/web-quota.json.cleanup/);
+      await waitForUsage(25);
       await page.locator('#toggle').click();await page.locator('#tab-accounts').click();
       await page.locator('.card.claude .cleanup-note').waitFor({timeout:5000});
       assert.ok(await page.locator('.card.claude .account-switch').isDisabled());
       return;
     }
-    const waitForUsage=used=>page.waitForFunction(async expected=>(await quota.getState()).providers.claude.reading?.windows[0]?.usedPercent===expected,used,{timeout:13000});
+
     await waitForUsage(25);login('B');await waitForUsage(65);
     for(const id of ['offline','limited']){
       login(id);
-      await page.waitForFunction(async expected=>{
-        const c=(await quota.getState()).providers.claude;
-        return c.reading===null&&c.errorCode===expected;
-      },id==='offline'?'network':'rate_limit',{timeout:13000});
+      const expected=id==='offline'?'network':'rate_limit';
+      await expectClaude(c=>c.reading===null&&c.errorCode===expected,'missing fixture error '+expected);
       assert.equal(await page.evaluate(async()=> (await quota.historyQuery('claude','',1)).points.length),0);
     }
   });

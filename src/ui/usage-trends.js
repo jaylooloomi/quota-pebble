@@ -46,9 +46,8 @@
     if(data.error)section.append(el('p','trend-warning',t('error')));
     if(state.paused||!state.providers[active]?.enabled||state.providers[active]?.status!=='ready')section.append(el('p','trend-warning',t('stale')));
     if(series.summary){
-      const last=series.summary.last;
       const selected=current.find(w=>JSON.stringify([state.providers[active]?.reading?.source,w.id])===data.selected);
-      if(selected&&selected.usedPercent===0&&Date.parse(selected.resetsAt)<=Date.now()&&last.time<Date.parse(selected.resetsAt)){
+      if(selected&&selected.usedPercent===0&&Date.parse(selected.resetsAt)<=Date.now()){
         section.append(el('div','trend-current',t('current')+' 0% · '+t('resetAnchor')));
         return;
       }

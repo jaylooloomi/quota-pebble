@@ -48,3 +48,28 @@ test('profile input never chooses arbitrary filesystem paths',async()=>{
     a.close();fs.writeFileSync(path.join(f.root,'accounts.json'),JSON.stringify([{id:'../outside',label:'evil'},{id:'claude-account-00000000-0000-0000-0000-000000000000',label:''}]));a=f.create();assert.equal(a.snapshot().accounts.length,0);
   }finally{a.close();f.cleanup();}
 });
+
+test('automatic web login re-enables a signed-out independent card across restart',async t=>{
+  const f=fixture();t.after(f.cleanup);
+  const a=f.create(),id=a.add('Fixture'),service=f.services.get(id);
+  await a.logout(id);
+  Object.assign(service,{usesClaudeWeb:true,prepareClaudeWeb:async()=>true,waitClaudeWeb:async()=>{},value:65});
+  await a.prepareLogin(id);await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(a.snapshot().enabled[id],true);
+  assert.equal(a.snapshot().providers[id].reading.windows[0].usedPercent,65);
+  await a.close();const restarted=f.create();await restarted.tick();
+  assert.equal(restarted.snapshot().providers[id].status,'ready');
+});
+
+for(const cancel of [false,true])test('independent card waits for logout before '+(cancel?'cancel':'automatic sign-in'),async t=>{
+  const f=fixture();t.after(f.cleanup);
+  const a=f.create(),id=a.add('Fixture'),s=f.services.get(id);let finish,opened=0;
+  Object.assign(s,{usesClaudeWeb:true,logout:()=>new Promise(r=>finish=r),prepareClaudeWeb:async()=>{opened++;return true;},waitClaudeWeb:async()=>{}});
+  const logout=a.logout(id),opening=a.prepareLogin(id);
+  await new Promise(r=>setImmediate(r));assert.equal(opened,0);
+  if(cancel)await a.cancel(id);
+  finish();await logout;await opening;await new Promise(r=>setImmediate(r));
+  assert.equal(opened,cancel?0:1);
+  assert.equal(a.snapshot().enabled[id],!cancel);
+  await a.close();assert.equal(f.create().snapshot().enabled[id],!cancel);
+});

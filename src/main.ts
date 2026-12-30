@@ -159,7 +159,7 @@ function publish() {
     for (const [accountId,s] of Object.entries({...poller.states,...accounts?.snapshot().providers}) as [string,ProviderState][]) {
       if (!s.enabled || s.status !== 'ready') continue;
       for (const w of s.reading?.windows ?? []) {
-        const key = `${accountId}:${w.id}`;
+        const key = `${accountId}:${s.reading?.identityKey??''}:${w.id}`;
         const reset = w.resetsAt ?? 'unknown';
         if (w.usedPercent < 85) warned.delete(key);
         if (w.usedPercent >= 90 && warned.get(key) !== reset) {
@@ -232,12 +232,14 @@ function demoReading(id: ProviderId): Reading {
     : [{ id:'weekly', label:'7 天', usedPercent:88, resetsAt: later(96) }] };
 }
 // Slow filesystem operations may finish later. A retry joins the same operation.
-const cleanupJobs=new Map<string,Promise<unknown>>();
-async function cleanupResponse(key:string,work:()=>unknown){
-  let job=cleanupJobs.get(key);
+const cleanupJobs=new Map<string,{channel:string;work:Promise<unknown>}>();
+async function cleanupResponse(key:string,work:()=>unknown,channel:string){
+  const existing=cleanupJobs.get(key);
+  if(existing&&existing.channel!==channel)return {ok:false,message:'清理未完成，請稍後重試'};
+  let job=existing?.work;
   if(!job){
     job=Promise.resolve().then(work).finally(()=>cleanupJobs.delete(key));
-    cleanupJobs.set(key,job);
+    cleanupJobs.set(key,{channel,work:job});
   }
   let timer:NodeJS.Timeout|undefined;
   try{return await Promise.race([job,new Promise(resolve=>{timer=setTimeout(()=>resolve({ok:false}),8000);})]);}
@@ -330,7 +332,13 @@ function installHandlers() {
       if (demo) return {ok:false,message:'展示模式不會登出帳號'};
       if (connections.states[id]?.pending) return {ok:false,message:'請先取消或完成目前的登入'};
       try {
-        await providers.logout(id);usageHistory.gap(id);await poller.signedOut(id);delete connections.states[id];publish();return {ok:true};
+        const finish=async()=>{
+          await providers.logout(id);usageHistory.gap(id);await poller.signedOut(id);
+          if(!connections.states[id]?.pending)delete connections.states[id];
+          publish();
+        };
+        if(id==='claude')await connections.finishLogout(finish);else await finish();
+        return {ok:true};
       } catch(e) { return {ok:false,message:e instanceof ProviderError?e.message:'登出未完成，請稍後重試'}; }
     },
     'open-antigravity': async () => {
@@ -363,7 +371,8 @@ function installHandlers() {
       if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Untrusted sender');
       const run=()=>(handler as (...args: any[]) => unknown)(event,...args);
       if(['account-remove','retry-cleanup','logout'].includes(channel)&&typeof args[0]==='string'&&(args[0]==='claude'||accounts.has(args[0])))
-        return cleanupResponse(channel+':'+args[0],run);
+        return cleanupResponse(args[0],run,channel);
+      if(channel==='cancel-login')return Promise.resolve().then(run).catch(()=>({ok:false,message:'清理未完成，請稍後重試'}));
       return run();
     });
   }
@@ -419,19 +428,20 @@ else {
       claude: [path.join(claudeCodePlaces().directory(), '.credentials.json'),claudeCodePlaces().config()],
       gemini: [path.join(app.getPath('userData'), 'gemini-session.bin'), path.join(homedir(), '.gemini', 'oauth_creds.json')],
     }, async (id, modifiedAt, credentialsChanged) => {
-      if (!poller.states[id].enabled || connections.states[id]?.pending) return;
       const state = poller.states[id];
       if (id === 'claude') {
-        if(!providers.claudeWebBound)await poller.claudeLoginChanged(
+        if(providers.claudeWebBound)return;
+        return poller.claudeLoginChanged(
           identity=>providers.matchesClaudeLogin(identity,credentialsChanged),
-          ()=>{usageHistory.boundary('claude');delete connections.states.claude;}
+          ()=>{usageHistory.boundary('claude');if(!connections.states.claude?.pending)delete connections.states.claude;},
+          !!connections.states[id]?.pending
         );
-        return;
       }
+      if(!state.enabled||connections.states[id]?.pending)return;
       if (state.status === 'ready' && state.updatedAt && Date.parse(state.updatedAt) >= modifiedAt) return;
       await poller.authenticated(id);
       if (poller.states[id].status === 'ready') { connections.states[id] = { pending: false, phase: 'ready', message: '已偵測到登入更新，配額已自動同步' }; publish(); }
-    });
+    },()=>providers.claudeConfigIdentity());
     for (const id of providerIds) poller.states[id].enabled = settings.enabled[id];
     const area = screen.getPrimaryDisplay().workArea;
     win = new BrowserWindow({ width: 464, height: 76, x: settings.x ?? Math.round(area.x + (area.width - 464) / 2), y: settings.y ?? area.y + 12,

@@ -24,7 +24,8 @@ export class ClaudeWebSession {
   constructor(private root:string,private text:(value:string)=>string=value=>value,private useChrome=true){
     this.file=path.join(root,'web-quota.json');
     try{checkProfilePath(root);mkdirSync(root,{recursive:true,mode:0o700});}
-    catch{this.blocked='登入資料夾無法安全存取';return;}
+    catch{this.blocked='登入資料夾無法安全存取，請還原為非連結資料夾後重開';return;}
+    let record='web-quota.json';
     try{
       if(existsSync(this.file)){
         const b=JSON.parse(readFileSync(this.file,'utf8'));
@@ -34,6 +35,7 @@ export class ClaudeWebSession {
           this.binding=b;
         }
       }
+      record='web-quota.json.cleanup';
       if(existsSync(this.file+'.cleanup')){
         const rows=JSON.parse(readFileSync(this.file+'.cleanup','utf8'));
         if(!Array.isArray(rows))throw Error();
@@ -45,7 +47,7 @@ export class ClaudeWebSession {
           this.retired.set(partition,dir??undefined);
         }
       }
-    }catch{this.blocked='登入清理紀錄損壞，請檢查設定檔';}
+    }catch{this.blocked=record==='web-quota.json'?'web-quota.json 損壞，請還原備份後重開':'web-quota.json.cleanup 損壞，請還原備份後重開';}
   }
   blocked?:string;
   private guard(){
@@ -102,11 +104,19 @@ export class ClaudeWebSession {
     if(!binding.identity)this.save({...binding,identity:reading.identityKey});
     return reading;
   }
+  private preparation=0;
+  private signingOut?:Promise<void>;
   async prepare(){
+    const request=++this.preparation;
+    if(this.signingOut)await this.signingOut.catch(()=>{});
+    if(request!==this.preparation||this.closed)return;
     this.guard();
     if(this.pending){this.reopen();return;}
-    if(this.retired.size)await this.retryCleanup();
-    if(this.closed||this.pending)return;
+    if(this.retired.size){
+      try{await this.retryCleanup();}
+      catch{throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');}
+    }
+    if(request!==this.preparation||this.closed||this.pending)return;
     const partition='persist:pebble-claude-web-'+randomUUID(),chromeDirectory=this.useChrome?randomUUID():undefined;
     this.queue({partition,chromeDirectory});
     const context=this.context(partition);
@@ -199,13 +209,17 @@ export class ClaudeWebSession {
     this.cleaning=work.catch(()=>{});return work;
   }
   cancel(){
+    ++this.preparation;
     const pending=this.pending;if(!pending)return;
     this.pending=undefined;
     if(!this.retired.has(pending.partition))this.queue(pending);
     if(pending.window&&!pending.window.isDestroyed())pending.window.close();
     return this.track((async()=>{await pending.chrome?.close(true);await this.clean();})());
   }
-  logout(){return this.track(this.signOut());}
+  logout(){
+    if(!this.signingOut)this.signingOut=this.track(this.signOut().finally(()=>{this.signingOut=undefined;}));
+    return this.signingOut;
+  }
   private async signOut(){
     this.guard();await this.cancel();const binding=this.binding,active=this.active;
     if(binding)this.queue(binding);
@@ -220,5 +234,5 @@ export class ClaudeWebSession {
   // Quitting waits for every Chrome that is being closed.
   private closing=new Set<Promise<unknown>>();
   private track<T>(work:Promise<T>){const done=work.catch(()=>{}).finally(()=>this.closing.delete(done));this.closing.add(done);return work;}
-  async close(){this.closed=true;this.cancel();await Promise.all([...this.closing,this.starting?.close(false),this.active?.chrome?.close(false)]);}
+  async close(){this.closed=true;await this.cancel()?.catch(()=>{});await Promise.all([...this.closing,this.starting?.close(false),this.active?.chrome?.close(false)]);}
 }
