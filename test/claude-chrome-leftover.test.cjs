@@ -21,7 +21,7 @@ test('a hidden Chrome left by an earlier run is closed so a new one can start',{
       assert.equal(alive(old.pid),false);assert.equal(old.alive,false);assert.equal(next.alive,true);
       await next.close(false);assert.equal(alive(next.pid),false,'close waits until Chrome has ended');assert.equal(next.alive,false);
     }
-  }finally{await Promise.all(open.map(c=>c.close(false).catch(()=>{})));fs.rmSync(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});}
+  }finally{await Promise.all(open.map(c=>c.close(false).catch(()=>{})));await fs.promises.rm(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});}
 });
 
 // ClaudeWebSession needs only these parts of Electron here. Nothing contacts Claude.
@@ -38,17 +38,17 @@ test('quitting closes a hidden Chrome that is still starting, and none starts af
     const read=assert.rejects(web.read());while(!started[0]?.pid)await new Promise(r=>setTimeout(r,20));
     await web.close();assert.equal(alive(started[0].pid),false);await read;
     await assert.rejects(web.read());assert.equal(started.length,1);
-  }finally{ClaudeChromeLogin.prototype.start=start;fs.rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:300});}
+  }finally{ClaudeChromeLogin.prototype.start=start;await fs.promises.rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:300});}
 });
 test('closing also ends a Chrome that started itself again',{skip:!chrome||process.platform!=='win32',timeout:60000},async()=>{
   const dir=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'pebble-chrome-')),'chrome-login'),login=new ClaudeChromeLogin(dir,true);await login.start();
   const first=login.pid;process.kill(first);while(login.alive)await new Promise(r=>setTimeout(r,20));
   const again=new ClaudeChromeLogin(dir,true);await again.start();
-  try{await login.close(false);assert.equal(alive(again.pid),false);}finally{await again.close(false);fs.rmSync(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});}
+  try{await login.close(false);assert.equal(alive(again.pid),false);}finally{await again.close(false);await fs.promises.rm(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});}
 });
 test('closing twice waits for the same shutdown',{skip:!chrome||process.platform!=='win32',timeout:60000},async()=>{
   const dir=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'pebble-chrome-')),'chrome-login'),login=new ClaudeChromeLogin(dir,true);
-  await login.start();void login.close();await login.close();assert.equal(alive(login.pid),false);fs.rmSync(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});
+  await login.start();void login.close();await login.close();assert.equal(alive(login.pid),false);await fs.promises.rm(path.dirname(dir),{recursive:true,force:true,maxRetries:10,retryDelay:300});
 });
 
 test('signing out closes a leftover Chrome and deletes its profile, and quitting waits for that',{skip:!chrome||process.platform!=='win32',timeout:60000},async()=>{
