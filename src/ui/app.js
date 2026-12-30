@@ -133,6 +133,16 @@ function makeCards(){
     card.querySelector('h2').textContent=names[id];card.querySelector('.provider-subtitle').textContent=subtitles[id];
     const logo=document.createElement('img');logo.src=`icons/${baseId(id)}.svg`;logo.alt='';logo.draggable=false;card.querySelector('.provider-icon').append(logo);
     card.querySelector('.connection-logo').src=`icons/${baseId(id)}.svg`;
+    const cleanup=document.createElement('div');cleanup.className='cleanup-note';cleanup.hidden=true;
+    const notice=document.createElement('p');notice.setAttribute('role','alert');
+    const retry=document.createElement('button');retry.textContent='重試清理';
+    retry.onclick=async()=>{
+      retry.disabled=true;
+      try{const result=await api.retryCleanup(id);render(await api.getState());if(!result.ok)notice.textContent='清理未完成，請稍後重試';}
+      catch{notice.textContent='清理未完成，請稍後重試';}
+      finally{retry.disabled=false;window.QuotaI18n.localizeDocument(document,state.settings.locale);}
+    };
+    cleanup.append(notice,retry);card.querySelector('.account-actions').append(cleanup);
     if(isExtra(id)){
       card.querySelector('.provider-identity h2').setAttribute('data-localized-text','');
       const rename=document.createElement('button');rename.className='rename-account';rename.textContent='重新命名';
@@ -146,12 +156,12 @@ function makeCards(){
       editor.addEventListener('submit',async event=>{event.preventDefault();save.disabled=true;try{const result=await api.renameAccount(id,input.value);if(result.ok){editor.hidden=true;render(await api.getState());}else{error.textContent=paceText(result.message);render(state);}}finally{save.disabled=false;}});
       editor.append(input,save,cancel,error);card.querySelector('.account-actions').append(rename,editor);
       const remove=document.createElement('button');remove.className='remove-account danger';remove.textContent='移除帳號';
-      remove.addEventListener('click',()=>{card.querySelector('.remove-confirm').hidden=false;});
+      remove.addEventListener('click',()=>{confirmLogout=null;card.querySelector('.logout-confirm').hidden=true;card.querySelector('.remove-confirm').hidden=false;});
       const confirm=document.createElement('div');confirm.className='remove-confirm';confirm.hidden=true;
       const note=document.createElement('p');note.textContent='只移除此獨立帳號，不影響其他帳號。';
       const yes=document.createElement('button');yes.textContent='確認移除';yes.addEventListener('click',async()=>{yes.disabled=true;
         try{const result=await api.removeAccount(id);if(!result?.ok)throw new Error();}
-        catch{note.setAttribute('role','alert');note.textContent=paceText('移除未完成，請稍後重試');return;}
+        catch{note.setAttribute('role','alert');note.textContent='移除未完成，請稍後重試';render(state);return;}
         finally{yes.disabled=false;}
         if(activeDetail===id)activeDetail=null;if(paceDetailsProvider===id)paceDetailsProvider=null;render(await api.getState());});
       const no=document.createElement('button');no.textContent='取消';no.addEventListener('click',()=>{confirm.hidden=true;});confirm.append(note,yes,no);card.querySelector('.account-actions').append(remove,confirm);
@@ -174,7 +184,7 @@ function makeCards(){
         if(!result.ok){state.auth[id]={pending:false,phase:'error',message:result.message};render(state);}
       }else startLogin(id);
     });
-    card.querySelector('.account-logout').addEventListener('click',async()=>{if(id==='gemini'&&state.settings.googleSource==='antigravity'){await api.antigravityAccount('disconnect');render(await api.getState());return;}const note=card.querySelector('.logout-confirm p');note.removeAttribute('role');
+    card.querySelector('.account-logout').addEventListener('click',async()=>{if(id==='gemini'&&state.settings.googleSource==='antigravity'){await api.antigravityAccount('disconnect');render(await api.getState());return;}const removal=card.querySelector('.remove-confirm');if(removal)removal.hidden=true;const note=card.querySelector('.logout-confirm p');note.removeAttribute('role');
       note.textContent=paceText(isExtra(id)?'只登出此獨立帳號，不影響其他帳號。':'登出也會影響本機官方 CLI，確定繼續？');confirmLogout=id;render(state);});
     card.querySelector('.cancel-logout').addEventListener('click',()=>{confirmLogout=null;render(state);});
     card.querySelector('.confirm-logout').addEventListener('click',async()=>{
@@ -182,9 +192,12 @@ function makeCards(){
       let result;
       try{result=await api.logout(id);}catch{result={ok:false,message:'登出未完成，請稍後重試'};}
       finally{logoutBusy=null;confirmLogout=null;const next=await api.getState();if(!result?.ok){activeDetail=null;confirmLogout=id;
-        const note=card.querySelector('.logout-confirm p');note.setAttribute('role','alert');note.textContent=paceText(result.message||'登出未完成，請稍後重試');}render(next);}
+        const note=card.querySelector('.logout-confirm p');note.setAttribute('role','alert');note.textContent=result.message||'登出未完成，請稍後重試';}render(next);}
     });
-    card.querySelector('.cancel-login').addEventListener('click',()=>api.cancelLogin(id));
+    card.querySelector('.cancel-login').addEventListener('click',async()=>{
+      try{await api.cancelLogin(id);}catch{/* The pending entry remains available for retry. */}
+      activeDetail=null;render(await api.getState());
+    });
     card.querySelector('.provider-link').addEventListener('click',()=>api.openProvider(baseId(id)));
     card.querySelector('.reopen-login').addEventListener('click',()=>api.reopenLogin(id));
     card.querySelector('.auth-code-form').addEventListener('submit',event=>{event.preventDefault();const input=card.querySelector('.auth-code'),code=input.value.trim();input.value='';if(code)api.submitCode(id,code);});
@@ -291,13 +304,21 @@ function renderCard(id){
   switchButton.disabled=logoutBusy===id||(!auth?.pending&&!s.enabled&&!usesAntigravity&&!isExtra(id));
   const profile=state.accounts?.find(a=>a.id===id);
   const pendingCleanup=id==='claude'?state.claudeCleanupPending:profile?.cleanupPending;
-  if(profile?.removing){
+  const bound=id==='claude'?state.claudeWebBound:profile?.bound;
+  const blocked=id==='claude'?state.claudeBlocked:profile?.blocked;
+  const cleanup=card.querySelector('.cleanup-note');
+  cleanup.hidden=!blocked&&!pendingCleanup&&!profile?.removing;
+  cleanup.querySelector('p').textContent=blocked||(profile?.removing?'移除未完成，請稍後重試':'登入資料待清理');
+  cleanup.querySelector('button').hidden=!!blocked||!!profile?.removing;
+  if(blocked||profile?.removing){
     switchButton.disabled=true;
-    card.querySelector('.status-label').textContent=paceText('移除未完成，請稍後重試');
-  }else if(pendingCleanup||card.querySelector('.logout-confirm [role=alert]')&&confirmLogout===id){
-    card.querySelector('.status-label').textContent=paceText('登入資料待清理');
+    for(const control of card.querySelectorAll('.connect-primary,.login'))control.disabled=true;
   }
-  const logoutButton=card.querySelector('.account-logout');logoutButton.textContent=usesAntigravity?'中斷連接':'登出';logoutButton.hidden=usesAntigravity?!s.enabled:id==='gemini'||(!s.reading&&!pendingCleanup);logoutButton.disabled=!!auth?.pending||logoutBusy===id;
+  if(profile)card.querySelector('.remove-account').disabled=!!blocked;
+  const logoutButton=card.querySelector('.account-logout');
+  logoutButton.textContent=usesAntigravity?'中斷連接':'登出';
+  logoutButton.hidden=usesAntigravity?!s.enabled:id==='gemini'||(!s.reading&&!bound&&!pendingCleanup);
+  logoutButton.disabled=!!blocked||!!profile?.removing||!!auth?.pending||logoutBusy===id;
   card.querySelector('.logout-confirm').hidden=confirmLogout!==id;
   for(const button of card.querySelectorAll('.logout-confirm button'))button.disabled=logoutBusy===id;
   if(!isExtra(id))renderCompact(id);
@@ -374,7 +395,7 @@ function renderQuotaDetails(){
   const modelTitle=$('quota-details').querySelector('.quota-details-heading h2');
   if(isExtra(quotaDetailsProvider)){modelTitle.textContent=`${names[quotaDetailsProvider]} · ${paceText('Claude 模型配額')}`;modelTitle.setAttribute('data-localized-text','');}else modelTitle.removeAttribute('data-localized-text');
   document.querySelector('.quota-details-note').textContent=claude?'模型專屬限制可能與所有模型限制同時適用，兩者不能相加。':'以下都是 Antigravity 內的配額，不是獨立 Claude Code／Codex 訂閱額度。';
-  for(const window of state.providers[quotaDetailsProvider].reading?.windows??[]){
+  for(const window of presentation.afterReset(state.providers[quotaDetailsProvider].reading?.windows??[])){
     const group=claude?(window.id==='five_hour'?null:'每週配額'):window.group;
     if(!group)continue;if(!groups.has(group))groups.set(group,[]);groups.get(group).push(window);
   }
@@ -382,7 +403,7 @@ function renderQuotaDetails(){
     const section=document.createElement('section');section.className='quota-group';
     const title=document.createElement('h3');title.textContent=name;section.append(title);
     for(const window of windows){
-      const row=document.createElement('div');row.className='group-limit';
+      const row=document.createElement('div');row.className='group-limit';if(tone(window))row.classList.add(tone(window));
       const label=document.createElement('span');label.textContent=claude?window.label:window.label.split(' · ').at(-1);
       const value=document.createElement('strong');value.className='group-number';value.textContent=`${percent(window)}%`;
       const track=document.createElement('div');track.className='group-track';track.setAttribute('role','progressbar');track.setAttribute('aria-label',`${name} ${window.label}`);track.setAttribute('aria-valuenow',String(percent(window)));track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');
@@ -450,6 +471,8 @@ function render(next){
   const extraSettings=$('extra-account-settings');extraSettings.replaceChildren();
   for(const account of state.accounts??[]){const label=document.createElement('label'),name=document.createElement('span');name.textContent=account.label;name.setAttribute('data-localized-text','');const input=document.createElement('input');input.type='checkbox';input.setAttribute('role','switch');input.checked=state.settings.visible[account.id]!==false;input.addEventListener('change',()=>api.settings({visible:{[account.id]:input.checked}}));label.append(name,input);extraSettings.append(label);}
   renderCompactClaude();
+  $('add-account-toggle').disabled=!!state.accountsBlocked;
+  if(state.accountsBlocked)$('add-account-toggle').textContent=state.accountsBlocked;
   $('add-account-area').hidden=settingsOpen||quotaDetailsOpen||(currentView==='tasks'||currentView==='messages');
   for(const input of document.querySelectorAll('[data-visible]'))input.checked=state.settings.visible?.[input.dataset.visible]!==false;
   $('no-visible-providers').hidden=settingsOpen||quotaDetailsOpen||(currentView==='tasks'||currentView==='messages')||ids.some(id=>state.settings.visible?.[id]!==false);

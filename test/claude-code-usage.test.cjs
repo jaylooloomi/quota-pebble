@@ -79,3 +79,7 @@ test('web fallback cooldown survives poller restart',async()=>{
   const next=create(110000);next.restoreRateLimits(JSON.parse(JSON.stringify(first.rateLimits())));
   await next.refresh('claude',true);assert.equal(web.reads,1);assert.equal(next.states.claude.nextPollAt,3700000);
 });
+test('credential verification checks the authenticated profile and local account independently',async()=>{
+ const h=home(),a=answers({}),source=make(h,a);h.login('renewed');
+ assert.equal(await source.matches(key,true),true);h.account('another');assert.equal(await source.matches(key,false),false);
+});

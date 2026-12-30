@@ -51,6 +51,25 @@ export class Poller {
     this.inFlight.set(id, job);
     return job;
   }
+  async claudeLoginChanged(matches:(identity:string)=>Promise<boolean>,separateHistory:()=>void=()=>{}){
+    const s=this.states.claude,previous=s.reading;
+    // An explicit web binding is independent of the CLI login.
+    if(previous&&!previous.via)return;
+    let failure:unknown;
+    if(previous?.identityKey){
+      try{if(await matches(previous.identityKey))return;}catch(error){failure=error;}
+      if(s.reading!==previous)return;
+    }
+    if(previous)separateHistory();
+    Object.assign(s,{reading:null,updatedAt:null,status:'loading',error:null});
+    if(failure instanceof ProviderError&&failure.code==='rate_limit'){
+      this.rateLimitUntil.set('claude',this.now()+failure.retryAfterMs);
+    }
+    const until=this.rateLimitUntil.get('claude')??0;
+    if(until>this.now())Object.assign(s,{status:'unavailable',errorCode:'rate_limit',nextPollAt:until,error:'服務暫時限制查詢頻率，等待後將自動重試'});
+    this.changed();
+    await this.authenticated('claude');
+  }
   private async run(id: ProviderId) {
     const s = this.states[id];
     const epoch=this.observationEpoch.get(id)??0;
@@ -59,7 +78,7 @@ export class Poller {
     this.changed();
     try {
       const reading = await this.fetcher(id);
-      if (!s.enabled) return;
+      if (!s.enabled||epoch!==(this.observationEpoch.get(id)??0)) return;
       s.reading = reading; s.status = 'ready'; s.updatedAt = reading.readAt ?? new Date(this.now()).toISOString(); s.error = null;
       try{if(epoch===(this.observationEpoch.get(id)??0))this.observed?.(id,reading,s.updatedAt);}catch{/* History must never break quota polling. */}
       delete s.errorCode;
@@ -67,6 +86,7 @@ export class Poller {
       this.planResetPoll(id, reading);
       this.rateLimitUntil.delete(id);
     } catch (e) {
+      if(epoch!==(this.observationEpoch.get(id)??0))return;
       const err = e instanceof ProviderError ? e : new ProviderError('network', '連線失敗，將自動重試');
       const n = (this.failures.get(id) ?? 0) + 1;
       this.failures.set(id, n);
@@ -94,17 +114,21 @@ export class Poller {
     if (now - Date.parse(s.updatedAt ?? '') > limit || !windows.length) { s.reading = null; s.updatedAt = null; }
     else if (windows.length < s.reading.windows.length) s.reading = { ...s.reading, windows };
   }
-  // Only called after explicit authentication completion, never by refresh buttons.
+  // A changed login invalidates the old request without bypassing a rate limit.
   async authenticated(id: ProviderId) {
+    this.identityChanged(id);
+    const state=this.states[id];
+    state.reading=null;state.updatedAt=null;
+    if((this.rateLimitUntil.get(id)??0)<=this.now())state.status='loading';
+    this.changed();
     await this.inFlight.get(id);
-    this.states[id].reading = null; this.states[id].updatedAt = null;
     this.states[id].nextPollAt = Math.max(0, this.rateLimitUntil.get(id) ?? 0); this.failures.delete(id);
     this.lastRequest.delete(id);
     return this.refresh(id);
   }
   tick(manual = false) { return Promise.all(providerIds.map(id => this.refresh(id, manual))); }
   async signedOut(id: ProviderId) {
-    await this.inFlight.get(id);
+    this.identityChanged(id);
     Object.assign(this.states[id],{reading:null,updatedAt:null,status:'signed_out',error:'請登入以讀取配額',nextPollAt:this.now()+120_000});
     this.changed();
   }

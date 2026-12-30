@@ -110,9 +110,23 @@ export class Antigravity {
   preferApp=false;
   onPreferApp?:()=>void;
   private get useAgy(){return !!this.usage&&!this.switching&&(!this.preferApp||!!this.usage.sharedLogin?.());}
-  private get switching(){return this.now()<this.switchEnds;}
+  private get switching(){
+    if(this.switchEnds&&this.now()>=this.switchEnds){
+      this.switchEnds=0;
+      this.preferApp=true;this.onPreferApp?.();
+    }
+    return !!this.switchEnds;
+  }
   private set switching(value:boolean){this.switchEnds=value?this.now()+10*60_000:0;}
-  beginSwitch(){this.switching=true;}
+  async captureSwitchBaseline(){
+    // Capture before opening the app. Once it opens the first response can already be the new account.
+    try{await this.readLocal();}catch{/* An unknown baseline needs explicit confirmation. */}
+    return !!this.identity;
+  }
+  beginSwitch(confirmedUnknown=false){
+    if(confirmedUnknown)this.identity='';
+    this.switching=true;
+  }
   cancelSwitch(){this.switching=false;}
   get waitingForAccount(){return this.switching;}
   private acceptIdentity(value:unknown){

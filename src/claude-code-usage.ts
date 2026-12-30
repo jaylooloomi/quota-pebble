@@ -37,6 +37,16 @@ export class ClaudeCodeUsage {
       return JSON.parse(text.startsWith('{') ? text : Buffer.from(text.replace(/^0x/, ''), 'hex').toString('utf8')).claudeAiOauth;
     } catch { return null; }
   }
+  async matches(identity:string,credentialsChanged:boolean){
+    if((await this.account())?.identity!==identity)return false;
+    if(!credentialsChanged)return true;
+    const login=await this.login();
+    if(!login?.accessToken||login.expiresAt<=this.now())return false;
+    const profile=await jsonRequest('https://api.anthropic.com/api/oauth/profile',{
+      Authorization:'Bearer '+login.accessToken,Accept:'application/json','anthropic-beta':'oauth-2025-04-20','User-Agent':'quota-island/0.1.0'
+    },this.fetcher);
+    return !!profile?.account?.uuid&&!!profile?.organization?.uuid&&sha(profile.account.uuid+':'+profile.organization.uuid)===identity;
+  }
   async read(): Promise<Reading> {
     const login = await this.login(), account = await this.account();
     if (typeof login?.accessToken !== 'string' || !login.accessToken) throw new ProviderError('auth', '請先登入 Claude Code，以讀取訂閱配額');

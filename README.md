@@ -53,7 +53,7 @@ Weather requests send the selected city's coordinates to Open-Meteo. Searching f
 | Codex | The official app-server quota RPC uses your ChatGPT subscription sign-in. On connection failure, Pebble can query the ChatGPT usage endpoint directly. Install and sign in with the [Codex CLI](https://developers.openai.com/codex/cli). | Local event records and the official relay’s task RPC for authorized devices. |
 | Antigravity / Gemini | A signed-in agy CLI (1.5.22 or newer) can report usage with the app closed. The local app service requires a running, signed-in app. Enterprise Gemini Code Assist is an alternative quota source. | Antigravity’s local task RPC and Google’s official Remote Control relay. |
 
-The numbers represent quota percentages. Codex and Gemini normally refresh about every two minutes. Manual refresh follows the same cooldown, and HTTP 429 retry times persist across restarts.
+The numbers represent quota percentages. Claude and Antigravity normally refresh every 15 minutes. Codex and Gemini Code Assist normally refresh every two minutes. Manual refresh and sign-in changes respect rate limits, and HTTP 429 retry times persist across restarts.
 
 ### Remote tasks
 

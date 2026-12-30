@@ -8,11 +8,20 @@ export interface ConnectionState {
 export class Connections {
   states: Partial<Record<ProviderId, ConnectionState>> = {};
   private urls = new Map<ProviderId, string>();
-  constructor(private service: { usesClaudeWeb?:boolean;prepareClaudeWeb?():Promise<boolean>;reopenClaudeWeb?():void;waitClaudeWeb?():Promise<void>|undefined;cancelLogin?(id:ProviderId):void;login(id: ProviderId, open: (url: string) => Promise<void>, progress: (value: LoginProgress) => void): Promise<void>; submitCode(id: ProviderId, code: unknown): void },
+  constructor(private service: { usesClaudeWeb?:boolean;prepareClaudeWeb?():Promise<boolean>;reopenClaudeWeb?():void;waitClaudeWeb?():Promise<void>|undefined;cancelLogin?(id:ProviderId):void|Promise<void>;login(id: ProviderId, open: (url: string) => Promise<void>, progress: (value: LoginProgress) => void): Promise<void>; submitCode(id: ProviderId, code: unknown): void },
     private poller: Poller, private open: (url: string) => Promise<void>, private changed: () => void, private focus: () => void) {}
   async prepareClaude(){if(this.states.claude?.pending){this.service.reopenClaudeWeb?.();return;}this.states.claude={pending:true,phase:'web_login',canReopen:true,automatic:!!this.service.usesClaudeWeb,message:this.service.usesClaudeWeb?'請在 Chrome 登入 Claude；完成後會自動關閉專用視窗並同步配額。若未自動關閉，可手動關窗。':'先在 Claude 網頁登入要監控的帳號，再按「已登入正確帳號，繼續授權」。'};this.changed();try{if(this.service.usesClaudeWeb){await this.service.prepareClaudeWeb?.();const preparation=this.states.claude;void this.service.waitClaudeWeb?.()?.then(()=>{if(this.states.claude===preparation&&preparation?.phase==='web_login')return this.continueClaude();}).catch(error=>{if(this.states.claude!==preparation||preparation?.phase!=='web_login')return;this.states.claude={pending:false,phase:'error',message:error instanceof ProviderError?error.message:'Chrome 登入未完成，請重試'};this.changed();});return;}this.urls.set('claude','https://claude.ai/new');await this.open('https://claude.ai/new');}catch(error){this.service.cancelLogin?.('claude');this.states.claude={pending:false,phase:'error',message:error instanceof ProviderError?error.message:'Chrome 登入未完成，請重試'};this.changed();}}
   continueClaude(){if(this.states.claude?.phase!=='web_login')return;this.states.claude.pending=false;return this.login('claude');}
-  cancelPreparation(){if(this.states.claude?.phase!=='web_login')return false;if(this.service.usesClaudeWeb)this.service.cancelLogin?.('claude');delete this.states.claude;this.urls.delete('claude');this.changed();return true;}
+  cancellation?:Promise<void>;
+  cancelPreparation(){
+    if(this.states.claude?.phase!=='web_login')return false;
+    if(this.service.usesClaudeWeb){
+      this.cancellation=Promise.resolve(this.service.cancelLogin?.('claude')).catch(()=>{
+        this.states.claude={pending:false,phase:'error',message:'清理未完成，請稍後重試'};
+      }).finally(()=>this.changed());
+    }
+    delete this.states.claude;this.urls.delete('claude');this.changed();return true;
+  }
   async login(id: ProviderId) {
     if (this.states[id]?.pending) return;
     this.states[id] = { pending: true, phase: 'authorizing', message: '等待瀏覽器授權，完成後會自動同步配額…' };

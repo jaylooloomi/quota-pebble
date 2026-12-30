@@ -78,7 +78,7 @@ test('switch, cancel and sign out delete every retired profile',async()=>{
       session:{cookies:{get:async()=>[],flushStore:async()=>{}}}};
     return dir;
   }
-  const a=prepare();await web.login();const b=prepare();await web.login();
+  const a=prepare();await web.login();const b=prepare();await web.login();await web.retryCleanup();
   assert.equal(fs.existsSync(a),false);assert.equal(fs.existsSync(b),true);
   const c=prepare();await web.cancel();assert.equal(fs.existsSync(c),false);
   await web.logout();assert.equal(fs.existsSync(b),false);
@@ -102,4 +102,65 @@ test('a redirected profile and a Chrome User Data descendant are rejected',async
   await assert.rejects(deleteChromeProfile(path.join(root,uuid,'chrome-login')));
   assert.ok(fs.existsSync(path.join(outside,'chrome-login')));
   assert.throws(()=>chromeLoginArgs(path.join(root,'Google','Chrome','User Data',uuid,'chrome-login')));
+});
+test('damaged cleanup files and redirected parents isolate one account',async()=>{
+  for(const content of ['', '[', '{}',JSON.stringify([['persist:pebble-claude-web-'+uuid,null]])]){
+    const root=folder(),file=path.join(root,'web-quota.json.cleanup');fs.writeFileSync(file,content);
+    const bad=new ClaudeWebSession(root);assert.ok(bad.blocked);
+    await assert.rejects(bad.prepare());await assert.rejects(bad.logout());assert.equal(fs.readFileSync(file,'utf8'),content);
+    assert.equal(new ClaudeWebSession(folder()).blocked,undefined);
+  }
+  const root=folder(),outside=folder(),link=path.join(root,'redirect');fs.symlinkSync(outside,link,'junction');
+  const blocked=new ClaudeWebSession(path.join(link,'primary'));assert.ok(blocked.blocked);await assert.rejects(blocked.prepare());
+  const {Accounts}=require('../dist/accounts'),cards=new Accounts(path.join(link,'extra'),()=>{throw Error();},async()=>{},()=>{},()=>{});
+  assert.ok(cards.blocked);assert.deepEqual(cards.snapshot().accounts,[]);assert.deepEqual(fs.readdirSync(outside),[]);
+});
+test('registration precedes opening, survives interruption and protects foreign partitions',async t=>{
+  let opened=0,closed=0;
+  t.mock.method(ClaudeChromeLogin.prototype,'start',async function(){
+    opened++;fs.mkdirSync(this.directory,{recursive:true});fs.writeFileSync(path.join(this.directory,'marker'),'fixture');
+  });
+  t.mock.method(ClaudeChromeLogin.prototype,'close',async()=>{closed++;});
+  const root=folder(),first=new ClaudeWebSession(root),file=path.join(root,'web-quota.json.cleanup');
+  fs.mkdirSync(file+'.tmp');await assert.rejects(first.prepare());assert.equal(opened,0);fs.rmdirSync(file+'.tmp');
+  const next=new ClaudeWebSession(root);await next.prepare();const dir=next.pending.chrome.directory;
+  assert.ok(fs.existsSync(dir));const restarted=new ClaudeWebSession(root);assert.ok(restarted.cleanupPending);
+  const foreign=folder();fs.copyFileSync(file,path.join(foreign,'web-quota.json.cleanup'));
+  assert.ok(new ClaudeWebSession(foreign).blocked);
+  await restarted.retryCleanup();assert.equal(fs.existsSync(dir),false);
+  const fresh=new ClaudeWebSession(root);await fresh.prepare();fs.mkdirSync(file+'.tmp');
+  await assert.rejects(fresh.cancel());assert.equal(closed,1);assert.ok(JSON.parse(fs.readFileSync(file)).length);
+  fs.rmdirSync(file+'.tmp');await new ClaudeWebSession(root).retryCleanup();
+});
+async function withLockedFile(dir,run){
+  const {spawn}=require('node:child_process'),{once}=require('node:events');
+  const nested=path.join(dir,'Default','Network');fs.mkdirSync(nested,{recursive:true});
+  const file=path.join(nested,'marker');fs.writeFileSync(file,'fixture');
+  const locker=spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+    '$f=[IO.File]::Open($env:LOCK_FIXTURE,"Open","ReadWrite","None");try{[Console]::WriteLine("locked");[Console]::ReadLine()|Out-Null}finally{$f.Dispose()}'],
+    {windowsHide:true,env:{...process.env,LOCK_FIXTURE:file},stdio:['pipe','pipe','ignore']});
+  const exit=once(locker,'exit');
+  try{
+    const [signal]=await Promise.race([once(locker.stdout,'data'),exit]);assert.equal(String(signal).trim(),'locked');
+    const before=Date.now();await run();assert.ok(Date.now()-before<10000);assert.ok(fs.existsSync(file));
+  }finally{locker.stdin.end('release\n');await exit;}
+}
+test('Windows exclusive locks allow prompt logout, removal and switch cleanup retries',{skip:process.platform!=='win32',timeout:35000},async()=>{
+  const {Accounts}=require('../dist/accounts'),root=folder();
+  const cards=new Accounts(root,()=>({cancelLogin(){},async close(){}}),async()=>{},()=>{},()=>{});
+  const id=cards.add('Fixture');await withLockedFile(path.join(root,id),()=>assert.rejects(cards.remove(id)));
+  assert.ok(cards.has(id));await cards.remove(id);assert.ok(!cards.has(id));
+  for(const swap of [false,true]){
+    const saved=folder({version:1,partition:'persist:pebble-claude-web-'+uuid,org:uuid,chromeDirectory:uuid});
+    const web=new ClaudeWebSession(saved),dir=path.join(saved,uuid,'chrome-login');
+    await withLockedFile(dir,async()=>{
+      if(!swap){await assert.rejects(web.logout());return;}
+      web.pending={partition:'persist:pebble-claude-web-'+require('node:crypto').randomUUID(),
+        source:{organizations:async()=>[{id:uuid}],read:async()=>({identityKey:'B'})},session:{cookies:{get:async()=>[],flushStore:async()=>{}}}};
+      await web.login();assert.equal(web.account.identity,'B');
+      await assert.rejects(web.retryCleanup());assert.ok(web.cleanupPending);
+    });
+    if(swap){await web.retryCleanup();assert.equal(web.account.identity,'B');}else await web.logout();
+    assert.ok(!fs.existsSync(dir));
+  }
 });
