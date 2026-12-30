@@ -16,8 +16,10 @@ export function checkProfilePath(directory:string){
   let current=path.resolve(directory);
   while(true){
     const stat=lstatSync(current,{throwIfNoEntry:false});
-    if(stat&&(!stat.isDirectory()||stat.isSymbolicLink()||redirected(current)))throw new Error('Redirected profile directory');
     const parent=path.dirname(current);
+    // macOS itself links /var and /tmp. Only the system can place a link of its own there.
+    const system=process.platform!=='win32'&&stat?.isSymbolicLink()&&stat.uid===0&&path.dirname(parent)===parent;
+    if(stat&&!system&&(!stat.isDirectory()||stat.isSymbolicLink()||redirected(current)))throw new Error('Redirected profile directory');
     if(parent===current)return;
     current=parent;
   }

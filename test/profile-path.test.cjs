@@ -16,3 +16,9 @@ test('links, junctions and files are refused at any level',t=>{
   fs.mkdirSync(path.join(real,'inside'),{recursive:true});fs.symlinkSync(real,link,'junction');fs.writeFileSync(file,'');
   for(const bad of [link,path.join(link,'inside'),path.join(link,'later'),file])assert.throws(()=>checkProfilePath(bad),/Redirected/,bad);
 });
+test('the links macOS itself has at the top of the disk are accepted',{skip:process.platform!=='darwin'},t=>{
+  assert.ok(fs.lstatSync('/var').isSymbolicLink());
+  const dir=fs.mkdtempSync('/var/tmp/pebble-profile-path-');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  checkProfilePath(dir);
+  const link=path.join(dir,'link');fs.symlinkSync(os.homedir(),link);assert.throws(()=>checkProfilePath(link),/Redirected/);
+});
