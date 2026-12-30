@@ -24,7 +24,8 @@ import { Providers } from './providers';
 import { Gemini, GeminiVault } from './gemini';
 import { Connections } from './connections';
 import { CredentialWatch } from './credential-watch';
-import {Accounts} from './accounts';
+import {Accounts,accountKind} from './accounts';
+import {AgyAccount,CodexAccount} from './separate-accounts';
 import {Diagnostics} from './diagnostics';
 import {MorningHello} from './morning-hello';
 import {fitWindow,snapWindow,Dock,Rect} from './window-position';
@@ -46,7 +47,7 @@ const petBackgrounds = ["meteor","meteor-day","cloud-day","cloud-night","sakura-
 type Settings = { antigravityApp?:boolean; notch?:boolean; notchDisplay?:SavedDisplay; taskCompletionNotifications:boolean; compactTaskSummary:boolean; petCharacter:'claude'|'codex'|'gemini'|'octopus'|'random'; petPlacement:'stage'|'title'; autoStart:boolean; petBackground:typeof petBackgrounds[number]; petRoam:boolean; petStyle:'smooth'; petIdle:boolean;petAlerts:boolean; morningHelloEnabled:boolean; morningHelloTime:string; locale: 'zh-TW' | 'en' | 'ja' | 'ko'; remaining: boolean; pacing: boolean; reserveDefaultsVersion:3; reservePercent: Record<ProviderId, number>; paceWindows: Partial<Record<ProviderId, string>>; alwaysOnTop: boolean; notifications: boolean; visible: Record<ProviderId, boolean>; enabled: Record<ProviderId, boolean>; order: string[]; googleSource: 'antigravity' | 'code_assist'; presentationVersion:2; dock?:Dock; x?: number; y?: number };
 let settings: Settings = { taskCompletionNotifications:true, compactTaskSummary:true, petCharacter:'claude', petPlacement:'stage', autoStart:true, petBackground:'meteor', petRoam:!demo, petStyle:'smooth', petIdle:!demo,petAlerts:!demo, morningHelloEnabled:true, morningHelloTime:'08:00', locale:'zh-TW', remaining: true, pacing:false, reserveDefaultsVersion:3, reservePercent:{claude:10,codex:10,gemini:10}, paceWindows:{}, alwaysOnTop: true, notifications: true, visible: { claude:true, codex:true, gemini:true }, enabled: { claude: true, gemini: true, codex: true }, order: ['claude','codex','gemini'], googleSource:'antigravity', presentationVersion:2 };
 function validOrder(raw: unknown): raw is string[] {
-  return Array.isArray(raw) && raw.length >= 3 && raw.length <= 23 && new Set(raw).size === raw.length && providerIds.every(id=>raw.includes(id)) && raw.every(id => providerIds.includes(id) || (typeof id === 'string' && /^claude-account-[0-9a-f-]{36}$/.test(id)));
+  return Array.isArray(raw) && raw.length >= 3 && raw.length <= 23 && new Set(raw).size === raw.length && providerIds.every(id=>raw.includes(id)) && raw.every(id => providerIds.includes(id) || (typeof id === 'string' && /^(claude|codex|gemini)-account-[0-9a-f-]{36}$/.test(id)));
 }
 let win: BrowserWindow;
 let tray: Tray;
@@ -253,7 +254,7 @@ function installHandlers() {
     'expand': (_event: any, value: unknown) => { if (typeof value === 'boolean') setExpanded(value); },
     'panel-height': (_event: any, value: unknown) => { if (typeof value === 'number' && Number.isFinite(value)) { const height = Math.max(480, Math.min(1200, Math.ceil(value))); if (height !== panelHeight) { panelHeight = height; if (!settings.notch) reposition(); } } },
     'refresh': async () => { if (!paused) await Promise.all([poller.tick(true),accounts.tick(true)]); return snapshot(); },
-    'account-add': (_event:any,label:unknown)=>{try{return {ok:true,id:accounts.add(label)};}catch(e){return {ok:false,message:e instanceof ProviderError?e.message:'無法新增帳號'};}},
+    'account-add': (_event:any,label:unknown,kind:unknown)=>{try{return {ok:true,id:accounts.add(label,kind)};}catch(e){return {ok:false,message:e instanceof ProviderError?e.message:'無法新增帳號'};}},
     'account-remove': async (_event:any,id:unknown)=>{try{await accounts.remove(id);usageHistory.clear(String(id));return {ok:true};}catch{return {ok:false,message:'無法移除帳號'};}},
     'account-rename': (_event:any,id:unknown,label:unknown)=>{try{accounts.rename(id,label);return {ok:true};}catch(e){return {ok:false,message:e instanceof ProviderError?e.message:'無法重新命名'};}},
     'hide': () => win.hide(),
@@ -363,7 +364,7 @@ else {
     usageHistory=new UsageHistory(path.join(app.getPath('userData'),demo?'demo-usage-history':'usage-history'));
     petGrowth=new PetGrowth(path.join(app.getPath('userData'),demo?'demo-pet-growth.json':'pet-growth.json'));
     taskPeak=new TaskPeak(path.join(app.getPath('userData'),demo?'demo-task-peak.json':'task-peak.json'));
-    taskMonitor=new TaskMonitor(testing?(process.env.QUOTA_TEST_SESSION_ROOT||path.join(app.getPath('userData'),'codex-sessions')):path.join(process.env.CODEX_HOME||path.join(homedir(),'.codex'),'sessions'),publish,!demo&&!testing,item=>{diagnostics?.taskNotice('completed',item.provider,'eligible');idleTracker.completion(item.id);if(settings.taskCompletionNotifications&&!paused)taskBubble?.enqueue(item);},()=>{const dir=process.env.CLAUDE_CONFIG_DIR||path.join(homedir(),'.claude');return [...(settings.enabled.claude?[{directory:dir,config:process.env.CLAUDE_CONFIG_DIR?path.join(dir,'.claude.json'):path.join(homedir(),'.claude.json'),label:'Claude'}]:[]),...(accounts?.snapshot().accounts||[]).filter((a:any)=>accounts.snapshot().enabled[a.id]).map((a:any)=>({directory:path.join(app.getPath('userData'),'claude-accounts',a.id),config:path.join(app.getPath('userData'),'claude-accounts',a.id,'.claude.json'),label:a.label}))];});
+    taskMonitor=new TaskMonitor(testing?(process.env.QUOTA_TEST_SESSION_ROOT||path.join(app.getPath('userData'),'codex-sessions')):path.join(process.env.CODEX_HOME||path.join(homedir(),'.codex'),'sessions'),publish,!demo&&!testing,item=>{diagnostics?.taskNotice('completed',item.provider,'eligible');idleTracker.completion(item.id);if(settings.taskCompletionNotifications&&!paused)taskBubble?.enqueue(item);},()=>{const dir=process.env.CLAUDE_CONFIG_DIR||path.join(homedir(),'.claude');return [...(settings.enabled.claude?[{directory:dir,config:process.env.CLAUDE_CONFIG_DIR?path.join(dir,'.claude.json'):path.join(homedir(),'.claude.json'),label:'Claude'}]:[]),...(accounts?.snapshot().accounts||[]).filter((a:any)=>a.provider==='claude'&&accounts.snapshot().enabled[a.id]).map((a:any)=>({directory:path.join(app.getPath('userData'),'claude-accounts',a.id),config:path.join(app.getPath('userData'),'claude-accounts',a.id,'.claude.json'),label:a.label}))];});
     diagnostics=new Diagnostics(path.join(app.getPath('userData'),demo?'demo-logs':'logs'));diagnostics.startup(app.getVersion(),settings.enabled);
     const web=demo?undefined:new ClaudeWebSession(path.join(app.getPath('userData'),'claude-web','primary'),t);
     if(web&&!testing)diagnostics.webMigration(await web.importValidation(path.join(app.getPath('appData'),'quota-pebble-web-validation','verified-session.bin')).catch(()=>'failed'));
@@ -374,11 +375,12 @@ else {
     connections = new Connections(providers, poller, openAuthUrl, publish, () => {
       if (!quitting && win && !win.isDestroyed()) { setExpanded(true); win.show(); win.focus(); }
     });
-    accounts=new Accounts(path.join(app.getPath('userData'),demo?'demo-claude-accounts':'claude-accounts'),directory=>{
+    accounts=new Accounts(path.join(app.getPath('userData'),demo?'demo-claude-accounts':'claude-accounts'),(directory,kind)=>{
+      if(kind!=='claude'){const service=kind==='codex'?new CodexAccount(directory):new AgyAccount(directory);if(demo)service.read=async()=>demoReading(kind);return service;}
       const service=new Providers(new Gemini(new GeminiVault(app.getPath('userData'),safeStorage)),()=>settings.googleSource,directory,demo?undefined:new ClaudeWebSession(path.join(directory,'web-quota'),t));
       if(demo)service.read=async()=>demoReading('claude');
       return service;
-    },openAuthUrl,publish,()=>{if(!quitting&&win&&!win.isDestroyed()){setExpanded(true);win.show();win.focus();}},(id,reading,time)=>{usageHistory.record(id,reading,time,600000);petGrowth.record(id,reading,time);});
+    },openAuthUrl,publish,()=>{if(!quitting&&win&&!win.isDestroyed()){setExpanded(true);win.show();win.focus();}},(id,reading,time)=>{usageHistory.record(id,reading,time,accountKind(id)==='codex'?300000:600000);petGrowth.record(id,reading,time);});
     morningHello=new MorningHello(path.join(app.getPath('userData'),demo?'demo-morning-hello.json':'morning-hello.json'),async id=>{
       if(demo)throw new ProviderError('auth','展示模式不會送出 Hello');
       if(!settings.morningHelloEnabled||paused||(id==='claude'&&(!poller.states.claude.enabled||connections.states.claude?.pending)))throw new ProviderError('auth','Hello 已停用或帳號正在連接');
@@ -445,7 +447,7 @@ else {
     void accounts.tick();
     if(!demo&&!testing)autoReconnect=new AutoReconnect(path.join(app.getPath('userData'),'auto-reconnect.json'),id=>{if(id==='claude'){/* Claude Code has its own sign-in. */if(!providers.claudeWebBound)return Promise.resolve();poller.identityChanged('claude');usageHistory.gap('claude','auth');return connections.prepareClaude();}return accounts.prepareLogin(id);});
     interval = setInterval(() => { if(!paused&&autoReconnect){const current=snapshot();void autoReconnect.check(current.providers as any,Object.values(current.auth).some((a:any)=>a?.pending)).catch(()=>{});} if (!paused) { if (!demo) void credentialWatch.scan(); if(!demo&&settings.enabled.gemini&&settings.googleSource==='antigravity'&&providers.waitingForAntigravityAccount)void poller.authenticated('gemini'); void poller.tick();void accounts.tick(); }
-      if(!demo&&morningHello){const current:any=snapshot();void morningHello.tick(settings.morningHelloEnabled,settings.morningHelloTime,['claude',...current.accounts.map((a:any)=>a.id)].map((id:string)=>({id,state:current.providers[id],pending:current.auth[id]?.pending})),paused);}
+      if(!demo&&morningHello){const current:any=snapshot();void morningHello.tick(settings.morningHelloEnabled,settings.morningHelloTime,['claude',...current.accounts.filter((a:any)=>a.provider==='claude').map((a:any)=>a.id)].map((id:string)=>({id,state:current.providers[id],pending:current.auth[id]?.pending})),paused);}
     }, 5000);
   });
   let chromeClosed=false;

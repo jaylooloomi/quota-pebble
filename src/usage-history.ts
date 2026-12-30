@@ -5,7 +5,7 @@ import type {Reading} from './model';
 
 export interface UsageSample {version:1;profile:string;generation:string;source:string;window:string;label:string;time:number;used:number;reset:number|null;segment:string;reason:string;}
 const DAY=86400000;
-const validProfile=(id:unknown):id is string=>typeof id==='string'&&/^(claude|codex|gemini|claude-account-[0-9a-f-]{36})$/.test(id);
+const validProfile=(id:unknown):id is string=>typeof id==='string'&&/^(claude|codex|gemini)(-account-[0-9a-f-]{36})?$/.test(id);
 function validSample(x:any):x is UsageSample{return x?.version===1&&validProfile(x.profile)&&['generation','source','window','label','segment','reason'].every(k=>typeof x[k]==='string'&&x[k].length<=240)&&Number.isFinite(x.time)&&Number.isFinite(x.used)&&x.used>=0&&x.used<=100&&(x.reset===null||Number.isFinite(x.reset));}
 export class UsageHistory {
   private samples:UsageSample[]=[];

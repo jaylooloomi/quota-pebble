@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { CodexRpc } from './rpc';
 import { CodexUsage } from './codex-usage';
+import { codexLogin } from './codex-login';
 import { findCli } from './cli';
 import { Gemini } from './gemini';
 import { ClaudeLogin, LoginProgress } from './claude-login';
@@ -83,27 +84,7 @@ export class Providers {
       return;
     }
     if (id === 'codex') {
-      let loginId: string | undefined;
-      this.rpc.keepAlive = true;
-      await new Promise<void>((resolve, reject) => {
-        let settled = false;
-        const previous = this.rpc.onNotification;
-        const timer = setTimeout(() => {
-          if (loginId) void this.rpc.call('account/login/cancel', { loginId }).catch(() => {});
-          finish(new ProviderError('auth', '登入逾時，請重試'));
-        }, 300_000);
-        const finish = (error?: Error) => { if (settled) return; settled = true; clearTimeout(timer); this.rpc.keepAlive = false; this.rpc.onNotification = previous; error ? reject(error) : resolve(); };
-        this.rpc.onNotification = (method, params) => {
-          previous(method, params);
-          if (method === 'account/login/completed' && (!loginId || params.loginId === loginId)) finish(params.success ? undefined : new ProviderError('auth', '登入未完成，請重試'));
-        };
-        void this.rpc.call('account/login/start', { type: 'chatgpt' }).then(async r => {
-          loginId = r.loginId;
-          if (settled) { if (loginId) void this.rpc.call('account/login/cancel', { loginId }).catch(() => {}); return; }
-          if (typeof r.authUrl !== 'string') throw new ProviderError('auth', 'Codex 未提供登入網址');
-          await openUrl(r.authUrl);
-        }).catch(e => finish(e));
-      });
+      await codexLogin(this.rpc, openUrl);
       return;
     }
     if(this.claudeWeb){progress({connecting:true,message:'正在驗證 Claude 網頁帳號與配額…'});await this.claudeWeb.login();return;}

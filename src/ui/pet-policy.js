@@ -9,7 +9,7 @@
         const level=w.usedPercent>=100?3:w.usedPercent>=95?2:1;
         const key=JSON.stringify([id,w.id,w.resetsAt]);
         if(seen[`${key}:${level}`])continue;
-        result.push({id,provider:id.startsWith('claude-account-')?'claude':id,key,level,label:w.label,remaining:Math.round(100-w.usedPercent),reset:w.resetsAt});
+        result.push({id,provider:id.replace(/-account-.*/,''),key,level,label:w.label,remaining:Math.round(100-w.usedPercent),reset:w.resetsAt});
       }
     }
     return result.sort((a,b)=>b.level-a.level||a.remaining-b.remaining);
