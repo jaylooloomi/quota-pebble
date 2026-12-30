@@ -219,7 +219,7 @@
      if(item.note||item.advice){const line=node(head,'p',item.note||item.advice);line.className=item.note?'note':'advice';line.title=item.note||item.basis;}
      item.windows.forEach(w=>{
        const row=node(card,'div','');row.className='window '+w.tone;row.title=w.label+' · '+w.value+'\n'+w.reset;
-       node(row,'span',w.label);node(row,'b',w.value);
+       node(row,'span',w.label.replace(/^GPT-[\d.]+-Codex-Spark · /i,'Spark · '));node(row,'b',w.value);
        const track=node(row,'div','');track.className='meter';node(track,'i','').style.width=w.value;
        node(row,'small',w.reset);
      });

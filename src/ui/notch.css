@@ -77,6 +77,7 @@
 #notch .window .meter {grid-column:1/-1;height:5px;border-radius:3px;background:#2d3038;overflow:hidden}
 #notch .window i {display:block;height:100%;border-radius:3px;background:#6fb6ff}
 #notch .window.warning i {background:#ff9f43}
+#notch .window.danger b {color:#ff8585}
 #notch .window.danger i {background:#ff6b6b}
 #notch .window small {grid-column:1/-1;font-size:10.5px;line-height:14px;font-weight:500;color:#8b94a5;font-variant-numeric:tabular-nums}
 #notch .tight .window small {display:none}
@@ -122,7 +123,7 @@
 /* Keep the settings actions visible on short work areas in all four locales. */
 .language-notch-row {display:flex;align-items:center;gap:18px}
 .settings .language-notch-row label {flex:1;flex-wrap:nowrap;padding:3px 0}
-@media(max-width:700px){
+@media(max-width:760px){
   #notch nav {gap:3px;padding-inline:0}
   #notch .mode {position:absolute;top:9px;left:8px}
   #notch .mode+button {margin-left:auto}
@@ -131,7 +132,9 @@
   #notch .service header {column-gap:4px}
   #notch .service p {grid-column:1/-1;font-size:10px}
   #notch .window {row-gap:0;column-gap:5px;line-height:15px}
-  #notch .window>span {grid-column:1/-1;font-size:11px}
+  #notch .window>span {grid-column:1/-1;font-size:11px;white-space:normal;line-height:15px;text-wrap:balance}
+  #notch .tight .window>span {font-size:10px;line-height:10px}
+  #notch .tight .window b {line-height:12px}
   #notch .window b {grid-column:2;grid-row:2;font-size:12px}
   #notch .window .meter {grid-column:1;grid-row:2;align-self:center}
   #notch .window small {font-size:9.5px;line-height:13px}

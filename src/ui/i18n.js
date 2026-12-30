@@ -162,6 +162,7 @@
     ['資料來源','Data source','データソース','데이터 소스'],['Claude 授權碼','Claude authorization code','Claude 認証コード','Claude 인증 코드'],['貼上瀏覽器授權頁提供的授權碼','Paste the code from the authorization page','認証ページのコードを貼り付け','인증 페이지의 코드를 붙여넣으세요'],['完成連接並同步','Connect & sync','接続して同期','연결 및 동기화'],['重新開啟授權頁 ↗','Reopen authorization ↗','認証ページを開く ↗','인증 페이지 다시 열기 ↗'],['官方說明 ↗','Official docs ↗','公式ドキュメント ↗','공식 문서 ↗'],['安裝官方 CLI ↗','Install official CLI ↗','公式 CLI をインストール ↗','공식 CLI 설치 ↗'],
     ['展開配額面板','Expand quota panel','利用枠パネルを開く','할당량 패널 펼치기'],['收合配額面板','Collapse quota panel','利用枠パネルを閉じる','할당량 패널 접기'],['收合','Collapse','閉じる','접기'],['設定','Settings','設定','설정'],['顯示設定','Show settings','設定を表示','설정 표시'],['配額顯示方式','Quota display mode','利用枠の表示方法','할당량 표시 방식'],['重新整理配額','Refresh quota','利用枠を更新','할당량 새로고침'],['更新配額（尊重服務冷卻時間）','Refresh (respects cooldown)','更新（待機時間を尊重）','새로고침 (대기 시간 준수)'],
     ['拖曳移動整座動態島','Drag to move island','ドラッグして移動','드래그해 이동'],['拖曳移動動態島','Drag to move island','ドラッグして移動','드래그해 이동'],['拖曳調整卡片順序','Drag to reorder cards','ドラッグして並べ替え','드래그해 카드 정렬'],['拖曳排序；Alt + 左右鍵也可排序','Drag or Alt + arrows to reorder','ドラッグまたは Alt + 左右キーで並べ替え','드래그 또는 Alt + 좌우 키로 정렬'],
+    ['主要窗口','Primary window','主な利用枠','기본 한도'],['次要窗口','Secondary window','副利用枠','보조 한도'],
     ['每週','Weekly','毎週','주간'],['重設','Reset','リセット','초기화'],['上次資料','Previous reading','前回のデータ','이전 데이터']
   ];
   const dictionaries=Object.fromEntries(locales.map((locale,i)=>[locale,Object.fromEntries(rows.map(row=>[row[0],row[i]]))]));
@@ -170,6 +171,14 @@
     locale=normalizeLocale(locale);if(locale==='zh-TW'||!value)return value;
     const text=String(value),dict=dictionaries[locale],index=locales.indexOf(locale)-1;
     if(dict[text])return dict[text];
+    // Model names may contain "Code" or "Codex". Resolve quota periods before diagnostic fallbacks.
+    const quota=text.match(/^(.* · )?(主要窗口|次要窗口|每週|(\d+(?:\.\d+)?) (分鐘|小時|天))$/);
+    if(quota){
+      const [,prefix='',period,n,unit]=quota;
+      if(!unit)return prefix+dict[period];
+      const units={'分鐘':['minute','分','분'],'小時':['hour','時間','시간'],'天':['day','日','일']};
+      return prefix+n+(locale==='en'?' ':'')+units[unit][index]+(locale==='en'&&Number(n)!==1?'s':'');
+    }
     const limitNote='目前限制的是配額查詢，不代表已登出。可登入或更新授權；重新登入不會解除限流。';
     if(text.startsWith(limitNote))return dict[limitNote]+translate(text.slice(limitNote.length).replace(/。$/,''),locale);
     const patterns=[
@@ -183,8 +192,6 @@
       [/^登入 (.+)（管理授權） →$/,p=>[`Sign in to ${p} →`,`${p} 認証を管理 →`,`${p} 인증 관리 →`]],
       [/^登入 (.+) 並同步 →$/,p=>[`Sign in to ${p} →`,`${p} にログイン →`,`${p} 로그인 →`]],
       [/^連接你的 (.+) 帳號以讀取配額資訊。$/,p=>[`Connect your ${p} account to read quota.`,`${p} アカウントを接続して利用枠を取得します。`,`${p} 계정을 연결하여 할당량을 읽습니다.`]],
-      [/^(\d+(?:\.\d+)?) 小時$/,n=>[`${n} hours`,`${n}時間`,`${n}시간`]],
-      [/^(\d+) 天$/,n=>[`${n} days`,`${n}日`,`${n}일`]],
       [/^(.+) 配額即將用完$/,p=>[`${p} quota running low`,`${p} 利用枠が残りわずか`,`${p} 할당량 부족`]],
       [/^(.+) 已使用 (\d+)%$/,(p,n)=>[`${p}: ${n}% used`,`${p}: ${n}% 使用済み`,`${p}: ${n}% 사용`]]
     ];

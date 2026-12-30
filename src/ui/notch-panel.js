@@ -16,6 +16,11 @@
       if(windows.includes(keep)&&!main.includes(keep))return [...main.slice(0,1),keep];
       return main.length?main:windows.slice(0,1);
     }
+    if(/^codex(-account-|$)/.test(id)&&windows.some(w=>w.scoped)){
+      const main=windows.filter(w=>!w.scoped);
+      if(main.length&&keep?.scoped)return [main.reduce((a,b)=>a.usedPercent>=b.usedPercent?a:b),keep];
+      if(main.length===2)return main;
+    }
     const byUse=(a,b)=>b.usedPercent-a.usedPercent,ranked=[...windows].sort((a,b)=>(b===keep)-(a===keep)||byUse(a,b));
     const most=ranked.slice(0,2).sort(byUse);
     return windows.some(w=>w.group)?most:windows.filter(w=>most.includes(w));

@@ -88,7 +88,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.evaluate(({ipcMain})=>{global.notchHits=[];ipcMain.removeHandler('notch-hit');ipcMain.handle('notch-hit',(_,v)=>{global.notchHits.push(v);});});
  // Work in progress is counted on the compact notch; a waiting task turns it orange.
  const push=tasks=>app.evaluate(({BrowserWindow},tasks)=>{global.testTasks=tasks;const win=BrowserWindow.getAllWindows()[0];
-   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&value.tasks||global.testTasks?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders}}:value);}
+   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&(value.tasks||global.testTasks)?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders}}:value);}
  },tasks).then(()=>page.evaluate(()=>window.quota.settings({remaining:true})));
  const chips=()=>page.locator('#notch .peek .task').allTextContents();
  const orange=()=>page.locator('#notch').evaluate(n=>[n.classList.contains('waiting'),getComputedStyle(n,'::after').backgroundImage.includes('255, 159, 67')]);
@@ -191,6 +191,33 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    await page.screenshot({path:path.join(dir,'quota-440-'+locale+'.png')});
    assert.deepEqual(await page.locator('#notch .mode,#notch .window>span,#notch .window small').evaluateAll(nodes=>
      nodes.filter(n=>n.scrollWidth>n.clientWidth).map(n=>[n.textContent,n.scrollWidth,n.clientWidth])),[],locale);
+ }
+ const reset=new Date(Date.now()+2*864e5).toISOString();
+ const sample=(id,label,usedPercent,group)=>({id,label,usedPercent,group,resetsAt:reset});
+ const readyProvider=(provider,windows)=>({enabled:true,status:'ready',updatedAt:new Date().toISOString(),reading:{provider,windows}});
+ await app.evaluate((_,providers)=>{global.testProviders=providers;},{
+   claude:readyProvider('claude',[sample('five_hour','本次工作階段',20),sample('seven_day_fable','Fable · Code · 每週',100)]),
+   codex:readyProvider('codex',[sample('spark5','GPT-5.3-Codex-Spark · 5 小時',40),sample('spark7','GPT-5.3-Codex-Spark · 7 天',80)]),
+   gemini:readyProvider('gemini',[sample('g5','Claude · 5 小時',50,'Claude and GPT models'),sample('gw','Argon · 每週',60,'Gemini 4 Argon')])
+ });
+ for(const width of [784,710,600,440]){
+   await narrow.send('Emulation.setDeviceMetricsOverride',{width,height:318,deviceScaleFactor:1,mobile:false});
+   await page.waitForTimeout(450);
+   for(const locale of ['zh-TW','en','ja','ko']){
+     await show({locale,paceWindows:{claude:'seven_day_fable'}});
+     const key='quota-long-'+width+'-'+locale;
+     assert.equal(await page.evaluate(()=>innerWidth),width);
+     await page.screenshot({path:path.join(dir,key+'.png')});
+     const labels=board.locator('.window>span');
+     assert.equal(await labels.count(),6,key);
+     assert.deepEqual(await labels.evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth||
+       n.scrollHeight>n.clientHeight||n.closest('.window').offsetHeight>n.closest('.service').clientHeight).map(n=>[n.textContent,n.scrollWidth,n.clientWidth,n.scrollHeight,n.clientHeight])),[],key);
+     const spark=await board.locator('[data-provider=codex] .window>span').allTextContents();
+     assert.deepEqual(spark.map(t=>t.match(/Spark · (\d+)/)?.[1]),['5','7'],key);
+     assert.deepEqual(await page.locator('#cards [data-provider=codex] .window-label').allTextContents(),
+       spark.map(t=>'GPT-5.3-Codex-'+t),key);
+     assert.equal(await board.locator('.danger b').first().evaluate(n=>getComputedStyle(n).color),'rgb(255, 133, 133)');
+   }
  }
  const opusWindows=['five_hour','seven_day','seven_day_opus'].map((id,i)=>({
    id,label:['本次工作階段','每週 · 所有模型','Opus · 每週'][i],usedPercent:[20,40,100][i],resetsAt:new Date(Date.now()+864e5).toISOString()
