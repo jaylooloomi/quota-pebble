@@ -2,12 +2,12 @@
 let petDraft=null,petBusy=false;
 const api=window.quota;
 const ids=['claude','gemini','codex'];
-const isExtra=id=>typeof id==='string'&&id.startsWith('claude-account-');
-const baseId=id=>isExtra(id)?'claude':id;
+const isExtra=id=>typeof id==='string'&&/^(claude|gemini|codex)-account-/.test(id);
+const baseId=id=>isExtra(id)?id.slice(0,id.indexOf('-')):id;
 function syncAccounts(next){
   const wanted=new Set(['claude','gemini','codex',...(next.accounts??[]).map(a=>a.id)]);
   for(let i=ids.length-1;i>=0;i--)if(!wanted.has(ids[i])){if(cardNodes[ids[i]]?.contains($('pace-details')))document.querySelector('.panel-body').append($('pace-details'));cardNodes[ids[i]]?.remove();delete cardNodes[ids[i]];ids.splice(i,1);}
-  for(const account of next.accounts??[]){names[account.id]=account.label;subtitles[account.id]='Claude Code';if(!ids.includes(account.id))ids.push(account.id);}
+  for(const account of next.accounts??[]){names[account.id]=account.label;subtitles[account.id]={claude:'Claude Code',codex:'ChatGPT 訂閱',gemini:'Antigravity'}[account.provider];if(!ids.includes(account.id))ids.push(account.id);}
   makeCards();
 }
 const names={claude:'Claude',gemini:'Gemini',codex:'Codex'};
@@ -22,18 +22,25 @@ let quotaDetailsOpen=false;
 let quotaDetailsProvider='gemini';
 let paceDetailsProvider=null;
 let quotaPanelHeight=480;
-let compactClaudeId='claude',compactClaudeHovered=false,compactClaudeFocused=false,compactClaudeNext=Date.now()+5000;
-function compactClaudeAccounts(){return ['claude',...(state?.settings.order??[]).filter(isExtra)].filter(id=>state?.providers[id]&&state.settings.visible?.[id]!==false);}
-function advanceCompactClaude(){const accounts=compactClaudeAccounts();if(accounts.length<2)return;compactClaudeId=accounts[(Math.max(0,accounts.indexOf(compactClaudeId))+1)%accounts.length];compactClaudeNext=Date.now()+5000;renderCompactClaude();window.PebbleNotch.refreshQuotas(state);}
-function renderCompactClaude(){
+const compactShown={claude:'claude',gemini:'gemini',codex:'codex'};
+let compactHovered=false,compactFocused=false,compactNext=Date.now()+5000;
+function compactAccounts(base){return [base,...(state?.settings.order??[]).filter(id=>isExtra(id)&&baseId(id)===base)].filter(id=>state?.providers[id]&&state.settings.visible?.[id]!==false);}
+function advanceCompact(bases=Object.keys(compactShown)){
+  bases=bases.filter(base=>compactAccounts(base).length>1);if(!bases.length)return;
+  for(const base of bases){const accounts=compactAccounts(base);compactShown[base]=accounts[(Math.max(0,accounts.indexOf(compactShown[base]))+1)%accounts.length];}
+  compactNext=Date.now()+5000;renderCompactAccounts();window.PebbleNotch.refreshQuotas(state);
+}
+function renderCompactAccounts(){
   if(!state)return;
-  const accounts=compactClaudeAccounts(),button=document.querySelector('.compact-provider.claude');
-  button.hidden=!accounts.length;
-  if(!accounts.includes(compactClaudeId))compactClaudeId=accounts[0]??'claude';
-  if(accounts.length)renderCompact(compactClaudeId,'claude');
-  const badge=$('claude-account-count');badge.textContent=accounts.length>1?`${accounts.indexOf(compactClaudeId)+1}/${accounts.length}`:'';badge.hidden=accounts.length<2;
-  button.setAttribute('aria-label',paceText(accounts.length>1?'切換下一個帳號':'展開 Claude 配額'));
-  button.dataset.account=compactClaudeId;
+  for(const base of Object.keys(compactShown)){
+    const accounts=compactAccounts(base),button=document.querySelector(`.compact-provider.${base}`);
+    button.hidden=!accounts.length;
+    if(!accounts.includes(compactShown[base]))compactShown[base]=accounts[0]??base;
+    if(accounts.length)renderCompact(compactShown[base],base);
+    const badge=button.querySelector('.account-count');badge.textContent=accounts.length>1?`${accounts.indexOf(compactShown[base])+1}/${accounts.length}`:'';badge.hidden=accounts.length<2;
+    button.setAttribute('aria-label',paceText(accounts.length>1?'切換下一個帳號':`展開 ${names[base]} 配額`));
+    button.dataset.account=compactShown[base];
+  }
 }
 const quotaCardHeights={};
 function closeFooterPopover(focus=false){const trigger=footerPopover==='language'?'language-shortcut':'sync-shortcut';footerPopover=null;render(state);if(focus)$(trigger).focus();}
@@ -123,7 +130,8 @@ const tone=presentation.tone;
 function ready(s){return s.enabled&&s.status==='ready'&&s.reading&&(!s.updatedAt||Date.now()-Date.parse(s.updatedAt)<24*3600000);}
 function sourceFor(id){
   if(id==='gemini')return state.settings.googleSource==='antigravity'?'透過官方 agy 指令讀取 Antigravity 配額，沿用既有登入；讀不到時改讀執行中的 Antigravity。這不是 Gemini 網頁版或企業 Code Assist 額度。':'企業 Code Assist OAuth 配額；個人版請選擇 Antigravity 來源。';
-  return id==='codex'?'官方 Codex app-server · account/rateLimits/read。由 Codex CLI 管理 ChatGPT 帳號授權。':state.claudeQuotaSource==='web'?id==='claude'?'沿用 Claude Code 的登入；過期時改用同一帳號的 Chrome 登入。每 15 分鐘更新配額。':'使用 Chrome 登入，完成後自動關閉專用視窗並同步；每 15 分鐘更新配額。':'官方 Claude Code 管理登入，讀取本機授權後查詢 Claude OAuth 用量端點。';
+  if(id!=='gemini'&&baseId(id)==='gemini')return '透過官方 agy 指令讀取這組帳號的配額；登入保存在獨立資料夾。';
+  return baseId(id)==='codex'?'官方 Codex app-server · account/rateLimits/read。由 Codex CLI 管理 ChatGPT 帳號授權。':state.claudeQuotaSource==='web'?id==='claude'?'沿用 Claude Code 的登入；過期時改用同一帳號的 Chrome 登入。每 15 分鐘更新配額。':'使用 Chrome 登入，完成後自動關閉專用視窗並同步；每 15 分鐘更新配額。':'官方 Claude Code 管理登入，讀取本機授權後查詢 Claude OAuth 用量端點。';
 }
 function startLogin(id){activeDetail=id;settingsOpen=false;render(state);if(!state.auth[id]?.pending)void api.login(id);}
 function makeCards(){
@@ -137,7 +145,7 @@ function makeCards(){
       card.querySelector('.provider-identity h2').setAttribute('data-localized-text','');
       const rename=document.createElement('button');rename.className='rename-account';rename.textContent='重新命名';
       const editor=document.createElement('form');editor.className='rename-editor';editor.hidden=true;
-      const input=document.createElement('input');input.className='rename-input';input.maxLength=24;input.required=true;input.setAttribute('aria-label','Claude 帳號名稱');
+      const input=document.createElement('input');input.className='rename-input';input.maxLength=24;input.required=true;input.setAttribute('aria-label','帳號名稱');
       const save=document.createElement('button');save.type='submit';save.textContent='儲存';
       const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消';
       const error=document.createElement('p');error.setAttribute('role','alert');
@@ -199,8 +207,8 @@ function renderConnection(id,s,auth){
   const details=card.querySelector('.connection-details');details.hidden=activeDetail!==id;
   card.classList.toggle('details-open',!details.hidden);
   card.querySelector('.connection-status').setAttribute('aria-expanded',String(!details.hidden));
-  card.querySelector('.connection-description').textContent=id==='codex'?'登入要監控的 ChatGPT 訂閱帳號，可與 Claude、Gemini 使用不同帳號。':antigravity?'沿用 Antigravity 的 Google 帳號，讀取 Gemini 配額資訊。':`連接你的 ${id==='gemini'?'Google':names[id]} 帳號以讀取配額資訊。`;
-  card.querySelector('.connection-account h4').textContent=baseId(id)==='claude'?'Claude Code':id==='codex'?'Codex':antigravity?'Antigravity · Gemini':'Google Code Assist';
+  card.querySelector('.connection-description').textContent=isExtra(id)&&baseId(id)!=='claude'?'登入獨立保存，不會更改你目前的帳號。':id==='codex'?'登入要監控的 ChatGPT 訂閱帳號，可與 Claude、Gemini 使用不同帳號。':antigravity?'沿用 Antigravity 的 Google 帳號，讀取 Gemini 配額資訊。':`連接你的 ${id==='gemini'?'Google':names[id]} 帳號以讀取配額資訊。`;
+  card.querySelector('.connection-account h4').textContent=baseId(id)==='claude'?'Claude Code':baseId(id)==='codex'?'Codex':isExtra(id)?'Antigravity':antigravity?'Antigravity · Gemini':'Google Code Assist';
   const phase=auth?.phase;
   card.querySelector('.continue-claude-login').hidden=phase!=='web_login'||!!auth?.automatic;
   const step=connected?4:phase==='syncing'||phase==='cooldown'||phase==='waiting'?2:phase==='connecting'||phase==='verifying'?1:0;
@@ -225,11 +233,11 @@ function renderConnection(id,s,auth){
   card.querySelector('.connection-note').textContent=limited?`目前限制的是配額查詢，不代表已登出。可登入或更新授權；重新登入不會解除限流。${retryLabel(s)||'冷卻後自動重試'}。`:'登入完成後自動更新，不必手動查用量。';
   if(id==='codex')card.querySelector('.connection-note').textContent+=' Codex 使用獨立的 OpenAI／ChatGPT 授權；切換會同步更新本機 Codex CLI 的帳號，不會登出 Claude 或 Gemini。瀏覽器若帶入其他帳號，請選擇使用其他帳號登入。';
   if(auth?.pending)card.querySelector('.connection-note').textContent=phase==='verifying'?'正在等待官方登入程序完成驗證；配額限流不會阻止帳號授權。':'請在瀏覽器完成登入；若選錯帳號，可取消後重試。';
-  card.querySelector('.cancel-login').hidden=baseId(id)!=='claude'||!auth?.pending||phase==='syncing';
+  card.querySelector('.cancel-login').hidden=(baseId(id)!=='claude'&&!isExtra(id))||!auth?.pending||phase==='syncing';
   card.querySelector('.auth-code-form').hidden=!auth?.pending||!auth?.codeRequired;
   card.querySelector('.reopen-login').hidden=!auth?.pending||!auth?.canReopen||phase==='syncing';
   card.querySelector('.provider-link').hidden=!s.reading;
-  card.querySelector('.setup-links').hidden=id==='gemini'||!s.error?.includes('CLI');
+  card.querySelector('.setup-links').hidden=baseId(id)==='gemini'||!s.error?.includes('CLI');
   card.querySelector('.source p').textContent=s.reading?.via||s.reading?.source||sourceFor(id);
 }
 function renderCard(id){
@@ -245,7 +253,7 @@ function renderCard(id){
   card.querySelector('.quota-details-link').textContent=scopedClaude?'查看模型配額':`查看所有配額 (${allWindows.length})`;
   card.querySelector('.quota-details-link').title=scopedClaude?'Claude':`${allWindows.length} · Antigravity`;
   if(paceMode)card.querySelector('.quota-details-link').hidden=true;
-  card.querySelector('.provider-identity h2').textContent=id==='gemini'&&grouped?'Antigravity':names[id];
+  card.querySelector('.provider-identity h2').textContent=id==='gemini'&&grouped?'Antigravity':names[id];card.querySelector('.provider-identity h2').title=isExtra(id)?names[id]:'';
   card.classList.remove('ready','stale','signed_out','loading','unavailable','disabled');card.classList.add(!s.enabled?'disabled':expired?'unavailable':s.status);
   card.classList.toggle('pending',!!auth?.pending);
   const usesAntigravity=id==='gemini'&&state.settings.googleSource==='antigravity';
@@ -314,7 +322,7 @@ function renderCompact(id,slot=id){
   mini.textContent=paceText(mini.textContent);
   windowLabel.textContent=s.status==='stale'&&w?`${percent(w)}%`:w?presentation.shortWindow(w.label):'';
   windowLabel.setAttribute('aria-label',s.status==='stale'&&w?`上次資料 ${percent(w)}%`:windowLabel.textContent);
-  if(id==='codex')button.querySelector('.mini-logo').src=s.status==='stale'?'icons/codex-error.svg':'icons/codex.svg';
+  if(slot==='codex')button.querySelector('.mini-logo').src=s.status==='stale'?'icons/codex-error.svg':'icons/codex.svg';
   button.querySelector('.mini-alert').hidden=!['stale','unavailable','signed_out'].includes(s.status);
   const reset=w?presentation.resetDate(w.resetsAt,state.settings.locale):null;
   const detail=w?`${paceText(w.label)} · ${paceText('剩餘')} ${presentation.displayPercent(w.usedPercent,true)}% · ${paceText('已用')} ${presentation.displayPercent(w.usedPercent,false)}%\n${paceText(countdown(w.resetsAt))}${reset?` (${reset})`:''}`:paceText(mini.textContent);
@@ -372,7 +380,7 @@ function renderQuotaDetails(){
   const claude=baseId(quotaDetailsProvider)==='claude';
   $('quota-details').querySelector('.quota-details-heading h2').textContent=claude?'Claude 模型配額':'Antigravity 配額';
   const modelTitle=$('quota-details').querySelector('.quota-details-heading h2');
-  if(isExtra(quotaDetailsProvider)){modelTitle.textContent=`${names[quotaDetailsProvider]} · ${paceText('Claude 模型配額')}`;modelTitle.setAttribute('data-localized-text','');}else modelTitle.removeAttribute('data-localized-text');
+  if(isExtra(quotaDetailsProvider)){modelTitle.textContent=`${names[quotaDetailsProvider]} · ${paceText(claude?'Claude 模型配額':'Antigravity 配額')}`;modelTitle.setAttribute('data-localized-text','');}else modelTitle.removeAttribute('data-localized-text');
   document.querySelector('.quota-details-note').textContent=claude?'模型專屬限制可能與所有模型限制同時適用，兩者不能相加。':'以下都是 Antigravity 內的配額，不是獨立 Claude Code／Codex 訂閱額度。';
   for(const window of state.providers[quotaDetailsProvider].reading?.windows??[]){
     const group=claude?(window.id==='five_hour'?null:'每週配額'):window.group;
@@ -449,7 +457,7 @@ function render(next){
   for(const id of ids){const visible=state.settings.visible?.[id]!==false;cardNodes[id].hidden=!visible;const compact=document.querySelector(`.compact-provider[data-provider="${id}"]`);if(compact)compact.hidden=!visible;}
   const extraSettings=$('extra-account-settings');extraSettings.replaceChildren();
   for(const account of state.accounts??[]){const label=document.createElement('label'),name=document.createElement('span');name.textContent=account.label;name.setAttribute('data-localized-text','');const input=document.createElement('input');input.type='checkbox';input.setAttribute('role','switch');input.checked=state.settings.visible[account.id]!==false;input.addEventListener('change',()=>api.settings({visible:{[account.id]:input.checked}}));label.append(name,input);extraSettings.append(label);}
-  renderCompactClaude();
+  renderCompactAccounts();
   $('add-account-area').hidden=settingsOpen||quotaDetailsOpen||(currentView==='tasks'||currentView==='messages');
   for(const input of document.querySelectorAll('[data-visible]'))input.checked=state.settings.visible?.[input.dataset.visible]!==false;
   $('no-visible-providers').hidden=settingsOpen||quotaDetailsOpen||(currentView==='tasks'||currentView==='messages')||ids.some(id=>state.settings.visible?.[id]!==false);
@@ -495,22 +503,23 @@ makeCards();
 $('add-account-toggle').addEventListener('click',()=>{$('add-account-form').hidden=!$('add-account-form').hidden;render(state);if(!$('add-account-form').hidden)$('account-label').focus();});
 $('cancel-add-account').addEventListener('click',()=>{$('add-account-form').hidden=true;$('add-account-error').textContent='';render(state);});
 $('add-account-form').addEventListener('submit',async event=>{
-  event.preventDefault();const result=await api.addAccount($('account-label').value);
+  event.preventDefault();const result=await api.addAccount($('account-label').value,new FormData(event.currentTarget).get('provider'));
   if(!result.ok){$('add-account-error').textContent=result.message;render(state);return;}
   $('add-account-form').hidden=true;$('account-label').value='';activeDetail=result.id;render(await api.getState());void api.login(result.id);
 });
 document.querySelectorAll('[data-expand]').forEach(button=>{
   enableReorder(button,button.dataset.provider);
-  button.addEventListener('click',()=>{if(!draggedProvider&&Date.now()>suppressClickUntil){if(button.dataset.provider==='claude'&&compactClaudeAccounts().length>1)advanceCompactClaude();else api.expand(true);}});
+  button.addEventListener('click',()=>{if(!draggedProvider&&Date.now()>suppressClickUntil){if(compactAccounts(button.dataset.provider).length>1)advanceCompact([button.dataset.provider]);else api.expand(true);}});
   button.addEventListener('keydown',event=>{if(!event.altKey||!['ArrowLeft','ArrowRight'].includes(event.key)||!state)return;const order=state.settings.order,index=order.indexOf(button.dataset.provider),target=order[index+(event.key==='ArrowLeft'?-1:1)];if(target){event.preventDefault();moveProvider(button.dataset.provider,target);button.focus();}});
 });
 $('toggle').addEventListener('click',()=>api.expand(true));$('collapse').addEventListener('click',()=>api.expand(false));
-const compactClaudeButton=document.querySelector('.compact-provider.claude');
-compactClaudeButton.addEventListener('mouseenter',()=>{compactClaudeHovered=true;});
-compactClaudeButton.addEventListener('mouseleave',()=>{compactClaudeHovered=false;compactClaudeNext=Date.now()+5000;});
-compactClaudeButton.addEventListener('focus',()=>{compactClaudeFocused=compactClaudeButton.matches(':focus-visible');});
-compactClaudeButton.addEventListener('blur',()=>{compactClaudeFocused=false;compactClaudeNext=Date.now()+5000;});
-setInterval(()=>{if(state&&!state.expanded&&!compactClaudeHovered&&!compactClaudeFocused&&!draggedProvider&&Date.now()>=compactClaudeNext)advanceCompactClaude();},250);
+for(const button of document.querySelectorAll('.compact-provider')){
+  button.addEventListener('mouseenter',()=>{compactHovered=true;});
+  button.addEventListener('mouseleave',()=>{compactHovered=false;compactNext=Date.now()+5000;});
+  button.addEventListener('focus',()=>{compactFocused=button.matches(':focus-visible');});
+  button.addEventListener('blur',()=>{compactFocused=false;compactNext=Date.now()+5000;});
+}
+setInterval(()=>{if(state&&!state.expanded&&!compactHovered&&!compactFocused&&!draggedProvider&&Date.now()>=compactNext)advanceCompact();},250);
 $('refresh').addEventListener('click',async()=>{$('refresh').disabled=true;$('refresh').classList.add('spinning');try{await api.refresh();}finally{$('refresh').classList.remove('spinning');setTimeout(()=>{$('refresh').disabled=false;},700);}});
 $('settings-toggle').addEventListener('click',()=>{footerPopover=null;settingsOpen=!settingsOpen;$('settings-toggle').setAttribute('aria-expanded',String(settingsOpen));render(state);});
 $('mode-remaining').addEventListener('click',()=>{paceDetailsProvider=null;api.settings({remaining:true,pacing:false});});$('mode-used').addEventListener('click',()=>{paceDetailsProvider=null;api.settings({remaining:false,pacing:false});});

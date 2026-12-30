@@ -25,7 +25,7 @@ export class Diagnostics {
     if(this.previous.get('task-monitor')!==serialized||Date.now()-this.taskBeat>=60000){this.previous.set('task-monitor',serialized);this.taskBeat=Date.now();this.write(summary);}
   }
   observe(snapshot:any){
-    for(const id of Object.keys(snapshot.auth??{}))if(/^(claude|codex|gemini|claude-account-[0-9a-f-]{36})$/.test(id))this.authSeen.add(id);
+    for(const id of Object.keys(snapshot.auth??{}))if(/^(claude|codex|gemini)(-account-[0-9a-f-]{36})?$/.test(id))this.authSeen.add(id);
     for(const id of this.authSeen){
       const auth=snapshot.auth?.[id];
       const phase=auth?.phase??'none';
@@ -40,7 +40,7 @@ export class Diagnostics {
       if(this.previous.get('hello:'+id)!==serialized){this.previous.set('hello:'+id,serialized);this.write(summary);}
     }
     for(const [id,state] of Object.entries(snapshot.providers??{}) as [string,any][]){
-      if(!/^(claude|codex|gemini|claude-account-[0-9a-f-]{36})$/.test(id))continue;
+      if(!/^(claude|codex|gemini)(-account-[0-9a-f-]{36})?$/.test(id))continue;
       const stamp=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT/.test(value)&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():null;
       // Explicit allowlist: never serialize tokens, account labels, emails, URLs,
       // exception text or raw service responses into diagnostic files.

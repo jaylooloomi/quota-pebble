@@ -21,7 +21,7 @@ test('DOM localization restores originals across languages and translates access
   const {localizeDocument}=require('../src/ui/i18n');
   const text={nodeValue:' 剩餘 ',parentElement:{closest:()=>false}};
   const skipped={nodeValue:'日本語',parentElement:{closest:()=>true}};
-  const attrs={title:'設定','aria-label':'語言',placeholder:'Claude 授權碼'};
+  const attrs={title:'設定','aria-label':'語言',placeholder:'授權碼'};
   const el={hasAttribute:key=>key in attrs,getAttribute:key=>attrs[key],setAttribute:(key,value)=>attrs[key]=value};
   const document={documentElement:{},body:{},createTreeWalker:()=>{let i=0;return {nextNode:()=>[text,skipped][i++]};},querySelectorAll:()=>[el]};
   localizeDocument(document,'en');assert.equal(text.nodeValue,' Remaining ');assert.equal(attrs.title,'Settings');
@@ -35,6 +35,7 @@ test('localized countdowns and login messages preserve values and account identi
   assert.equal(translate('約 32 分鐘後自動重試','ja'),'約32分後に再試行');
   assert.equal(translate('登入 Claude 並同步 →','ko'),'Claude 로그인 →');
   assert.equal(translate('登入 Claude（管理授權） →','en'),'Sign in to Claude →');
+  for(const name of ['Claude','Codex','Gemini'])assert.equal(translate(`展開 ${name} 配額`,'en'),`Expand ${name} quota`);
   assert.equal(translate('7 天','ja'),'7日');
   assert.equal(translate('ChatGPT 訂閱','en'),'ChatGPT plan');
   assert.equal(translate('每週','ko'),'주간');

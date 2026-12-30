@@ -290,7 +290,7 @@
      // After a failed update, keep the last reading but dim it.
      const text=known?value.textContent:button.classList.contains('stale')&&last.endsWith('%')?last:'–';
      const account=state.accounts?.find(a=>a.id===button.dataset.account);
-     const position=button.querySelector('#claude-account-count')?.textContent;
+     const position=button.querySelector('.account-count')?.textContent;
      const service=names[button.dataset.provider]+(position?' '+position:'');
      const label=account?service+' · '+account.label:service;
      return {id:button.dataset.provider,label,text,known,status:QuotaI18n.translate(value.textContent,locale)};

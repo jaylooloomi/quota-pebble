@@ -10,7 +10,7 @@ import { ProviderError, Reading } from './model';
 const exec = promisify(execFile);
 const MIN_VERSION = [1, 5, 22]; // Older versions answer usage as a prompt, which would spend quota.
 const MAX_OUTPUT = 512 * 1024;
-export type AgyCommand = { file: string; args: string[]; env: NodeJS.ProcessEnv };
+export type AgyCommand = { file: string; args: string[]; env: NodeJS.ProcessEnv; cwd?: string };
 type Result = { code: number | null; stdout: string; stderr: string };
 
 export function findAgy(): AgyCommand | null {
@@ -60,7 +60,7 @@ async function endChildren(pid: number, from: number, to: number) {
 function run(command: AgyCommand, args: string[], timeout: number, cleanUp = true): Promise<Result> {
   return new Promise((resolve, reject) => {
     const started = Date.now(), windows = process.platform === 'win32';
-    const child = spawn(command.file, [...command.args, ...args], { cwd: homedir(), windowsHide: true, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawn(command.file, [...command.args, ...args], { cwd: command.cwd ?? homedir(), windowsHide: true, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...command.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } });
     let stdout = '', stderr = '', failed = false, done = false;
     const pid = child.pid;
@@ -112,6 +112,13 @@ function envelope(stdout: string): any {
   }
   try { return JSON.parse(stdout.slice(stdout.indexOf('{'))); } catch { return null; }
 }
+export async function checkAgyVersion(command: AgyCommand, timeout = 5000) {
+  const version = await run(command, ['--version'], timeout, false);
+  const found = version.stdout.match(/(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
+  if (version.code !== 0 || !found) throw new ProviderError('network', '無法確認 Antigravity 指令版本，稍後會自動重試');
+  const difference = found.map((n, i) => n - MIN_VERSION[i]!).find(n => n) ?? 0;
+  if (difference < 0) throw new ProviderError('missing_cli', 'Antigravity 指令版本太舊，請更新 agy');
+}
 export class AgyUsage {
   private stopped = false;
   private limitedUntil = 0;
@@ -123,11 +130,7 @@ export class AgyUsage {
     if (!command || this.stopped || !await this.signedIn()) return null;
     const wait = this.limitedUntil - Date.now();
     if (wait > 0) throw new ProviderError('rate_limit', '服務暫時限制查詢頻率，等待後將自動重試', wait);
-    const version = await run(command, ['--version'], Math.min(5000, this.timeout), false);
-    const found = version.stdout.match(/(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
-    if (version.code !== 0 || !found) throw new ProviderError('network', '無法確認 Antigravity 指令版本，稍後會自動重試');
-    const difference = found.map((n, i) => n - MIN_VERSION[i]!).find(n => n) ?? 0;
-    if (difference < 0) throw new ProviderError('missing_cli', 'Antigravity 指令版本太舊，請更新 agy');
+    await checkAgyVersion(command, Math.min(5000, this.timeout));
     const result = await run(command, ['usage', '--output-format', 'json'], this.timeout), answer = envelope(result.stdout);
     // The question must never reach a model. If it did, never ask again in this session.
     if (answer?.num_turns > 0 || answer?.conversation_id || answer?.denied_actions?.length) { this.stopped = true; return null; }

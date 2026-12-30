@@ -76,9 +76,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    try{
      render(fixture);
      const first=read();
-     advanceCompactClaude();
+     advanceCompact();
      const second=read();
-     advanceCompactClaude();
+     advanceCompact();
      return [first,second,read()];
    }finally{render(original);}
  });
@@ -243,7 +243,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  // More accounts make shorter rows, never a scroll bar, and none disappears without a word.
  const added=[],fits=()=>board.evaluate(n=>({over:[n,...n.querySelectorAll('*')].filter(x=>getComputedStyle(x).display!=='inline'&&(x.scrollWidth>x.clientWidth+1||x.scrollHeight>x.clientHeight+3)).map(x=>x.textContent),bar:n.offsetHeight-n.clientHeight,rows:[...n.children].map(x=>x.getBoundingClientRect()).every((r,i,all)=>!i||r.top>=all[i-1].bottom-1&&r.left===all[0].left),last:n.lastElementChild.textContent,inside:n.lastElementChild.getBoundingClientRect().bottom<=n.getBoundingClientRect().bottom}));
  for(let total=4;total<=8;total++){
-   added.push(await page.evaluate(async name=>(await window.quota.addAccount(name)).id,'Claude 個人 '+total));
+   added.push(await page.evaluate(async ([name,kind])=>(await window.quota.addAccount(name,kind)).id,['個人 '+total,['claude','codex','gemini'][total%3]]));
    await page.waitForFunction(n=>[...document.querySelectorAll('#cards .card')].filter(c=>!c.hidden).length===n,total);
    for(const locale of ['en','ja','ko','zh-TW']){
      await show({locale});const f=await fits();
@@ -252,6 +252,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    }
    if(total!==5)await shot('quota-'+total);
  }
+ // Added accounts of every service can be moved, and keep their place after a restart.
+ assert.deepEqual(await page.evaluate(async order=>{await window.quota.settings({order});return (await window.quota.getState()).settings.order;},[...added,'claude','codex','gemini']),[...added,'claude','codex','gemini']);
+ await show({order:['claude','codex','gemini',...added]});
+ assert.equal(await page.evaluate(id=>{const own=state.providers.codex.status;state.providers.codex.status='stale';renderCompact(id,'codex');const healthy=document.querySelector('.compact-provider.codex .mini-logo').getAttribute('src');state.providers.codex.status=own;return healthy;},added[0]),'icons/codex.svg');
+ // A long name stays clear of the buttons beside it.
+ for(const [i,name] of ['Antigravity 個人','Personal account no. 1','很長很長的工作帳號名稱測試'].entries())assert.equal((await page.evaluate(([id,name])=>window.quota.renameAccount(id,name),[added[i],name])).ok,true);
+ await tab('accounts').click();await page.waitForTimeout(430);await shot('accounts-long');
+ assert.deepEqual(await page.locator('#notch .card').evaluateAll(cards=>cards.filter(c=>{const a=c.querySelector('h2').getBoundingClientRect();return [...c.querySelectorAll('.account-actions>button')].map(b=>b.getBoundingClientRect()).some(b=>b.width&&a.right>b.left&&a.left<b.right&&a.bottom>b.top&&a.top<b.bottom);}).map(c=>c.querySelector('h2').textContent)),[]);
+ await tab('quota').click();
  for(const id of added)await page.evaluate(id=>window.quota.removeAccount(id),id);
  await show({locale:'en'});assert.equal(await board.locator('.service').count(),3);
  // Arrow keys move between the pages, and weather is one click away.
@@ -359,6 +368,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal((await page.evaluate(()=>window.quota.getState())).settings.order[0],'codex');await show({order:['claude','codex','gemini']});
  // Typing keeps the notch open when the pointer leaves; without it the notch closes.
  await page.click('#notch .add');await page.waitForSelector('#account-label');
+ // Every service can be chosen, in every language, and the choice decides what is added.
+ for(const locale of ['en','ja','ko','zh-TW']){
+   await show({locale});assert.equal(await page.locator('#add-account-form').evaluate(n=>[n,...n.querySelectorAll('.account-kind *')].every(x=>x.tagName==='INPUT'||x.scrollWidth<=x.clientWidth+1)),true,locale);
+ }
+ for(const kind of ['codex','gemini']){
+   if(await page.locator('#add-account-form').isHidden())await page.click('#add-account-toggle');
+   await page.locator('.account-kind label',{hasText:kind==='codex'?'Codex':'Antigravity'}).click();await shot('add-account-'+kind);
+   await page.fill('#account-label','工作 '+kind);await page.press('#account-label','Enter');
+   await page.waitForFunction(kind=>activeDetail?.startsWith(kind+'-account-'),kind);
+   const id=await page.evaluate(()=>activeDetail);assert.equal(await page.locator('#notch .card[data-provider="'+id+'"] .provider-icon img').getAttribute('src'),'icons/'+kind+'.svg');
+   await app.evaluate((_,id)=>{global.testAuth={[id]:{pending:true,phase:'code',message:'瀏覽器授權後，將頁面提供的授權碼貼在下方，App 會自動完成連接與同步。',codeRequired:true,canReopen:true}};},id);await show({locale:'zh-TW'});
+   const card=page.locator('#notch .card[data-provider="'+id+'"]');assert.equal(await card.locator('.auth-code').isVisible(),true);assert.equal(await card.locator('.cancel-login').isVisible(),true);await page.waitForTimeout(430);await shot('sign-in-'+kind);
+   await app.evaluate(()=>{global.testAuth=undefined;});await page.evaluate(id=>window.quota.removeAccount(id),id);await page.evaluate(()=>{activeDetail=null;});await show({locale:'zh-TW'});
+ }
+ await page.click('#add-account-toggle');
  if(await page.evaluate(()=>document.hasFocus())){await move(2,670);await page.waitForTimeout(500);assert.equal(await wide(),1,'typing keeps it open');}
  // Tab on to the button beside it: the keyboard keeps it open as well.
  if(await page.evaluate(()=>document.hasFocus())){await page.keyboard.press('Tab');await page.waitForTimeout(500);assert.equal(await wide(),1,'the keyboard keeps it open');}
