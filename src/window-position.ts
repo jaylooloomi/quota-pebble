@@ -15,8 +15,9 @@ export function snapWindow(bounds:Rect,area:Rect,threshold=24):{bounds:Rect;dock
   return {bounds:fitWindow(bounds,area,bounds.width,bounds.height,dock),dock};
 }
 
-export function notchBounds(area:Rect,expanded:boolean,panelHeight:number):Rect {
-  const width=Math.min(area.width,expanded?464:784);
+// The window is only the room the notch may use. Empty parts of it let clicks through.
+export function notchBounds(area:Rect,expanded:boolean):Rect {
+  const width=Math.min(area.width,784);
   return {x:area.x+Math.round((area.width-width)/2),y:area.y,width,
-    height:Math.min(area.height,expanded?panelHeight:318)};
+    height:Math.min(area.height,expanded?680:318)};
 }

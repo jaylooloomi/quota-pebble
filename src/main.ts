@@ -54,7 +54,7 @@ let topTimer:NodeJS.Timeout|undefined;
 let stopFullscreen:(()=>void)|undefined;
 let covered=false,notchHit=false;
 function syncHit(){
-  const ignore=covered||!!settings.notch&&!expanded&&!notchHit;
+  const ignore=covered||!!settings.notch&&!notchHit;
   win.setIgnoreMouseEvents(ignore);
 }
 // Transparent windows may miss forwarded mouse moves after focus or display changes.
@@ -65,7 +65,7 @@ function configurePointer(){
   if(!settings.notch||(testing&&!process.argv.includes('--test-native-notch')))return;
   let last='';
   pointerTimer=setInterval(()=>{
-    if(expanded||covered||win.isDestroyed()||!win.isVisible()){last='';return;}
+    if(covered||win.isDestroyed()||!win.isVisible()){last='';return;}
     const cursor=screen.getCursorScreenPoint(),box=win.getBounds();
     const x=cursor.x-box.x,y=cursor.y-box.y;
     const inside=x>=0&&x<box.width&&y>=0&&y<box.height;
@@ -194,14 +194,20 @@ function notchDisplays(){
 }
 function reposition() {
   if(!win||win.isDestroyed()||userDragging)return;
-  if(settings.notch)return applyBounds(notchBounds(notchScreen().workArea,expanded,panelHeight));
+  if(settings.notch)return applyBounds(notchBounds(notchScreen().workArea,expanded));
   const bounds = win.getBounds();
   const area = screen.getDisplayMatching(bounds).workArea;
   const width = Math.min(464, area.width);
   const height = Math.min(expanded ? panelHeight : 76+petHeight, area.height);
   applyBounds(fitWindow(bounds,area,width,height,settings.dock));
 }
-function setExpanded(value: boolean) { expanded = value; if(settings.notch){notchHit=false;syncHit();} reposition(); publish(); }
+let shrinkTimer:NodeJS.Timeout|undefined;
+function setExpanded(value: boolean) {
+  expanded = value; clearTimeout(shrinkTimer);
+  // The notch folds up inside its window first, so nothing is cut off on the way.
+  if(settings.notch&&!value)shrinkTimer=setTimeout(reposition,420);else reposition();
+  publish();
+}
 const external: Record<string, string> = {
   claude: 'https://claude.ai/settings/usage', codex: 'https://chatgpt.com/codex/settings/usage',
   gemini: 'https://antigravity.google/docs/cli/commands/usage',
@@ -229,7 +235,7 @@ function installHandlers() {
   for (const [channel, handler] of Object.entries({
     'weather': (_event:any,input:unknown)=>demo||testing?null:weather(input),
     'notch-hit': (_event:any,inside:unknown)=>{
-      if(settings.notch&&!expanded&&typeof inside==='boolean'){notchHit=inside;syncHit();}
+      if(settings.notch&&typeof inside==='boolean'){notchHit=inside;syncHit();}
     },
     'get-state': () => snapshot(),
     'pet-feed-configure':(_event:any,action:unknown,value:unknown)=>{try{petMessages.configure(action,value);return{ok:true};}catch{return{ok:false};}},
@@ -242,7 +248,7 @@ function installHandlers() {
     'history-clear':()=>({ok:usageHistory.clear()}),
     'pet-height': (_event:any,value:unknown)=>{if(value!==0&&value!==112)return;petHeight=value;reposition();},
     'expand': (_event: any, value: unknown) => { if (typeof value === 'boolean') setExpanded(value); },
-    'panel-height': (_event: any, value: unknown) => { if (typeof value === 'number' && Number.isFinite(value)) { const height = Math.max(480, Math.min(1200, Math.ceil(value))); if (height !== panelHeight) { panelHeight = height; reposition(); } } },
+    'panel-height': (_event: any, value: unknown) => { if (typeof value === 'number' && Number.isFinite(value)) { const height = Math.max(480, Math.min(1200, Math.ceil(value))); if (height !== panelHeight) { panelHeight = height; if (!settings.notch) reposition(); } } },
     'refresh': async () => { if (!paused) await Promise.all([poller.tick(true),accounts.tick(true)]); return snapshot(); },
     'account-add': (_event:any,label:unknown)=>{try{return {ok:true,id:accounts.add(label)};}catch(e){return {ok:false,message:e instanceof ProviderError?e.message:'無法新增帳號'};}},
     'account-remove': async (_event:any,id:unknown)=>{try{await accounts.remove(id);usageHistory.clear(String(id));return {ok:true};}catch{return {ok:false,message:'無法移除帳號'};}},

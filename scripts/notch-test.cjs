@@ -17,8 +17,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.evaluate(({ipcMain})=>{
    ipcMain.removeHandler('weather');
    ipcMain.handle('weather',(_,city)=>{
-     if(typeof city==='string')return [{name:'London',latitude:51,longitude:0}];
-     if(city.name==='Tokyo')return null;
+     if(city.language)return [{id:7,name:{'zh-TW':'倫敦',ja:'ロンドン',ko:'런던'}[city.language]??'London',latitude:51,longitude:0}];
+     if(city.latitude===35.68)return null;
      const hours=Array.from({length:24},(_,i)=>'2026-05-11T'+String(i).padStart(2,'0')+':00');
      return {data:{current:{time:hours[11],temperature_2m:10,apparent_temperature:11,relative_humidity_2m:83,wind_speed_10m:7,weather_code:0,is_day:1},
        hourly:{time:hours,temperature_2m:hours.map((_,i)=>i),weather_code:hours.map(()=>0)},
@@ -31,8 +31,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.waitForSelector('#notch');await page.waitForTimeout(450);
  const shot=async name=>{const image=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(dir,name+'.png'),Buffer.from(image,'base64'));};
  console.log(dir);
+ // The compact notch is only as wide as its content: no empty middle, equal ends.
+ const snug=()=>page.evaluate(()=>{const n=document.getElementById('notch').getBoundingClientRect(),p=document.querySelector('#notch .peek').getBoundingClientRect(),kids=[...document.querySelector('#notch .peek').children].filter(x=>x.getClientRects().length).map(x=>x.getBoundingClientRect());
+   return [Math.abs(n.width-p.width-52)<=2,kids.every((r,i)=>!i||r.left-kids[i-1].right<=16)];});
  await shot('compact');
- assert.equal(await page.locator('#notch').evaluate(n=>n.offsetWidth),426);
+ assert.deepEqual(await snug(),[true,true]);
  for(const locale of ['zh-TW','ja','ko','en']){
    await page.evaluate(lang=>window.quota.settings({locale:lang}),locale);
    await page.waitForFunction(lang=>{
@@ -88,7 +91,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.evaluate(({ipcMain})=>{global.notchHits=[];ipcMain.removeHandler('notch-hit');ipcMain.handle('notch-hit',(_,v)=>{global.notchHits.push(v);});});
  // Work in progress is counted on the compact notch; a waiting task turns it orange.
  const push=tasks=>app.evaluate(({BrowserWindow},tasks)=>{global.testTasks=tasks;const win=BrowserWindow.getAllWindows()[0];
-   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&(value.tasks||global.testTasks)?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders}}:value);}
+   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&(value.tasks||global.testTasks)?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders},auth:{...value.auth,...global.testAuth}}:value);}
  },tasks).then(()=>page.evaluate(()=>window.quota.settings({remaining:true})));
  const chips=()=>page.locator('#notch .peek .task').allTextContents();
  const orange=()=>page.locator('#notch').evaluate(n=>[n.classList.contains('waiting'),getComputedStyle(n,'::after').backgroundImage.includes('255, 159, 67')]);
@@ -105,7 +108,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.deepEqual(await chips(),['執行中 2']);assert.deepEqual(await orange(),[false,false]);
  await push({liveCoverage:false,counts:{waiting:3,running:2},rows:[]});
  assert.deepEqual(await chips(),[]);assert.deepEqual(await orange(),[false,false]);
- await show({locale:'en'});await page.waitForTimeout(400);assert.equal(await page.locator('#notch').evaluate(n=>n.offsetWidth),426);
+ await show({locale:'en'});await page.waitForTimeout(400);assert.deepEqual(await snug(),[true,true]);
  await page.locator('#notch').evaluate(n=>n.classList.add('away'));
  // Shown briefly after it is turned on, then out of the way.
  await page.waitForSelector('#notch.away',{state:'attached'});await page.waitForTimeout(350);
@@ -183,13 +186,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.deepEqual(await page.locator('#notch nav .task').allTextContents(),['等待 1*','執行中 3*']);
  await shot('quota');
  const narrow=await page.context().newCDPSession(page);
- await narrow.send('Emulation.setDeviceMetricsOverride',{width:440,height:318,deviceScaleFactor:1,mobile:false});
+ await narrow.send('Emulation.setDeviceMetricsOverride',{width:440,height:680,deviceScaleFactor:1,mobile:false});
  await page.waitForTimeout(450);
  for(const locale of ['zh-TW','en','ko','ja']){
    await show({locale});
    assert.equal(await page.evaluate(()=>innerWidth),440);
    await page.screenshot({path:path.join(dir,'quota-440-'+locale+'.png')});
-   assert.deepEqual(await page.locator('#notch .mode,#notch .window>span,#notch .window small').evaluateAll(nodes=>
+   assert.deepEqual(await page.locator('#notch nav button,#notch .tools button,#notch .window>span,#notch .window small span').evaluateAll(nodes=>
      nodes.filter(n=>n.scrollWidth>n.clientWidth).map(n=>[n.textContent,n.scrollWidth,n.clientWidth])),[],locale);
  }
  const reset=new Date(Date.now()+2*864e5).toISOString();
@@ -201,7 +204,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    gemini:readyProvider('gemini',[sample('g5','Claude · 5 小時',50,'Claude and GPT models'),sample('gw','Argon · 每週',60,'Gemini 4 Argon')])
  });
  for(const width of [784,710,600,440]){
-   await narrow.send('Emulation.setDeviceMetricsOverride',{width,height:318,deviceScaleFactor:1,mobile:false});
+   await narrow.send('Emulation.setDeviceMetricsOverride',{width,height:680,deviceScaleFactor:1,mobile:false});
    await page.waitForTimeout(450);
    for(const locale of ['zh-TW','en','ja','ko']){
      await show({locale,paceWindows:{claude:'seven_day_fable'}});
@@ -236,7 +239,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await show({enabled:{claude:false},visible:{codex:false}});
  assert.deepEqual((await cards()).map(c=>[c.id,c.values.length]),[['claude',0],['gemini',2]]);
  assert.equal(await board.locator('.service').first().locator('.note').textContent(),'已暫停');
- assert.deepEqual(await board.locator('.fix').allTextContents(),['到面板處理']);await shot('quota-paused');
+ assert.deepEqual(await board.locator('.fix').allTextContents(),['前往處理']);await shot('quota-paused');
  await show({enabled:{claude:true},visible:{codex:true},locale:'en'});await push({liveCoverage:false});
  // Real shapes the demo lacks: grouped windows, extra limits, long or missing plan names, a signed-out service.
  const lasting=new Date(Date.now()+3*864e5).toISOString(),limit=(id,label,usedPercent,group)=>({id,label,usedPercent,resetsAt:lasting,group});
@@ -272,17 +275,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    for(const locale of ['en','ja','ko','zh-TW']){
      await show({locale});const f=await fits();
      assert.deepEqual([f.over,f.bar<=2,f.rows,f.inside],[[],true,true,true],total+' '+locale);
-     assert.equal(await board.locator('.service').count(),Math.min(total,6));
+     assert.equal(await board.locator('.service').count(),total);
    }
-   if(total>6)assert.match(await board.locator('.service').last().textContent(),new RegExp('還有 '+(total-5)+' 個帳號'));
    if(total!==5)await shot('quota-'+total);
  }
  for(const id of added)await page.evaluate(id=>window.quota.removeAccount(id),id);
  await show({locale:'en'});assert.equal(await board.locator('.service').count(),3);
  // Arrow keys move between the pages, and weather is one click away.
- await tab('quota').focus();await page.keyboard.press('ArrowRight');assert.equal(await tab('weather').getAttribute('aria-selected'),'true');
+ await tab('quota').focus();await page.keyboard.press('ArrowLeft');assert.equal(await tab('weather').getAttribute('aria-selected'),'true');
  assert.equal(await tab('weather').evaluate(n=>n===document.activeElement),true);
- await page.keyboard.press('ArrowLeft');assert.equal(await board.isVisible(),true);
+ await page.keyboard.press('ArrowRight');assert.equal(await board.isVisible(),true);
  await tab('weather').click();await page.waitForSelector('.weather-board h2');assert.equal(await board.isVisible(),false);await shot('weather-now');await page.waitForTimeout(250);await shot('wide');
  assert.equal(await page.locator('#notch em').count(),8);
  assert.deepEqual(await page.locator('#notch .weather-board>div:last-child>div').evaluateAll(rows=>rows.map(r=>r.classList.contains('today'))),[true,false,false,false]);
@@ -291,13 +293,20 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal(await page.locator('#notch .today').getAttribute('aria-current'),'date');
  for(const locale of ['zh-TW','ja','ko','en']){
    await page.evaluate(lang=>window.quota.settings({locale:lang}),locale);
-   await page.waitForSelector('#notch h2');
+   await page.waitForSelector('#notch .weather-board h2');
    assert.equal(await page.locator('#notch .weather-board').evaluate(n=>n.scrollWidth<=n.clientWidth),true);
  }
- await page.locator('.places button').nth(1).click();
+ await show({locale:'en'});await page.locator('.places button').nth(1).click();
  await page.getByText('Tokyo · Offline').waitFor();
- await page.locator('.places button').last().click();await page.fill('#notch input','London');await page.press('#notch input','Enter');await page.click('#notch form div button');
+ await page.locator('.places button').last().click();await page.fill('#notch .sky input','London');await page.press('#notch .sky input','Enter');await page.click('#notch .sky form div button');
  await page.getByText('London · 11:00').waitFor();
+ // City names follow the language, also those the user added.
+ const cityNames=()=>page.locator('#notch .places button').allTextContents();
+ for(const [locale,names] of [['zh-TW',['台北','東京','巴黎','紐約','倫敦']],['ja',['台北','東京','パリ','ニューヨーク','ロンドン']],['ko',['타이베이','도쿄','파리','뉴욕','런던']],['en',['Taipei','Tokyo','Paris','New York','London']]]){
+   await show({locale});await page.waitForFunction(names=>names.every((n,i)=>document.querySelectorAll('#notch .places button')[i]?.textContent===n),names);
+   assert.deepEqual((await cityNames()).slice(0,5),names);assert.match(await page.locator('#notch .weather-board strong').first().textContent(),new RegExp('^'+names[4]+' · 11:00'));
+   if(locale==='zh-TW')await shot('weather-zh');
+ }
  // On a narrow screen the task numbers never push the cat or the readings off it.
  await push({liveCoverage:true,inferred:true,counts:{waiting:12,running:34},rows:[]});await show({locale:'ja'});
  const cdp=await page.context().newCDPSession(page);
@@ -320,7 +329,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  console.log('Virtual display frames',times.length,'p95 ms',times[Math.floor(times.length*.95)]);
  if(process.env.NOTCH_FULL_CYCLES==='1'){
    const metrics=await page.evaluate(async()=>{
-     const root=document.getElementById('notch'),intervals=[];
+     const root=document.getElementById('notch'),intervals=[],compact=root.offsetWidth;
      let last,maxError=0,done=false;
      function sample(now){
        if(last)intervals.push(now-last);
@@ -331,12 +340,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
      }
      requestAnimationFrame(sample);
      for(let i=0;i<30;i++){
-       for(const [x,y,wait,width,height] of [[2,312,800,426,45],[390,10,480,784,310]]){
+       for(const [x,y,wait,width,height] of [[2,312,800,compact,45],[390,10,480,784,0]]){
          window.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y}));
          if(width===784){await new Promise(r=>setTimeout(r,140));root.querySelector('.peek').click();}
          await new Promise(r=>setTimeout(r,wait));
          if(root.getBoundingClientRect().top>(width===784?0:-51))throw Error('Wrong resting place at cycle '+i);
-         if(root.offsetWidth!==width||root.offsetHeight!==height)throw Error('Incomplete transition at cycle '+i);
+         if(root.offsetWidth!==width||height&&root.offsetHeight!==height)throw Error('Incomplete transition at cycle '+i);
        }
      }
      done=true;
@@ -346,16 +355,73 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    assert.ok(metrics.maxError<=1);
    assert.ok(metrics.p95<=20);
  }
- // A service without numbers leads to the panel, where it can be reconnected.
- await show({enabled:{claude:false}});await tab('quota').click();await board.locator('.fix').click();await page.waitForSelector('#cards');
- await show({enabled:{claude:true}});await page.click('#collapse');await page.waitForSelector('#notch');await expand();
- await page.click('#notch [data-view=quota]');await page.waitForSelector('#cards');
- const before=(await hits()).length;
- await page.click('#collapse');await page.waitForSelector('#notch');await page.waitForTimeout(100);
- // The main process must be told on every start, or the hidden area would swallow clicks.
- assert.equal((await hits())[before],false);await expand();
- await page.click('#notch [data-view=tasks]');await page.waitForSelector('#task-panel');
- await page.click('#collapse');await page.waitForSelector('#notch');
+ // Every page of the panel is inside the notch: nothing cut off, no scroll bar, none of its old frame.
+ const old=()=>page.evaluate(()=>['.panel-header','.context-line','.bar','#pet-stage'].filter(s=>{const n=document.querySelector(s);return n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden';}));
+ const room=()=>page.evaluate(()=>{const n=document.getElementById('notch').getBoundingClientRect(),body=document.querySelector('.panel-body'),foot=document.querySelector('#notch footer').getBoundingClientRect(),fold=document.querySelector('#notch .fold').getBoundingClientRect();
+   return {scroll:Math.max(0,body.scrollHeight-body.clientHeight),wide:Math.max(0,body.scrollWidth-body.clientWidth),inside:n.bottom<=innerHeight&&foot.height>0&&foot.bottom<=n.bottom-8,fold:[fold.x,fold.y,fold.width,fold.height].map(Math.round)+''};});
+ const places=new Set();
+ for(const locale of ['zh-TW','en','ja','ko']){
+   await show({locale});
+   for(const [name,content] of [['accounts','#cards'],['tasks','#task-panel'],['messages','#messages-panel'],['settings','#settings']]){
+     await (name==='settings'?page.click('#notch #settings-toggle'):tab(name).click());await page.waitForSelector('#notch '+content);await page.waitForTimeout(430);
+     const r=await room();places.add(r.fold);assert.deepEqual([r.scroll,r.wide,r.inside,await old()],[0,0,true,[]],locale+' '+name);
+     if(name!=='settings')assert.equal(await tab(name).getAttribute('aria-selected'),'true');
+     if(locale==='zh-TW')await shot('page-'+name);
+   }
+   await page.click('#notch #settings-toggle');
+ }
+ assert.equal(places.size,1,'the fold button keeps its place');
+ await show({locale:'zh-TW'});await tab('quota').click();
+ // Trends, every limit and pacing open from a row, and lead back to the rows.
+ await page.locator('#notch .service[data-provider=claude] .trend').click();await page.locator('#notch .card.alone .trend-chart').waitFor();await page.waitForTimeout(430);
+ assert.equal(await page.locator('#notch .card').evaluateAll(all=>all.filter(c=>c.getClientRects().length).length),1);assert.equal((await room()).scroll,0);await shot('trend');
+ await page.click('#notch .back');assert.equal(await board.isVisible(),true);
+ await page.click('#notch [data-mode=pacing]');await page.locator('#notch .window.pace').first().waitFor();await shot('pacing');
+ await page.locator('#notch .window .link').first().click();await page.waitForSelector('#notch #pace-details');await page.waitForTimeout(430);assert.equal((await room()).scroll,0);await shot('pacing-details');
+ await page.click('#notch .back');await page.click('#notch [data-mode=used]');assert.equal(await page.locator('#notch [data-mode=used]').getAttribute('aria-pressed'),'true');
+ await page.click('#notch [data-mode=remaining]');
+ // A row can be moved with the keyboard, in the same order as everywhere else.
+ await page.locator('#notch .service[data-provider=codex] .grip').focus();await page.keyboard.press('Alt+ArrowUp');
+ await page.waitForFunction(()=>document.querySelector('#notch .service').dataset.provider==='codex');
+ assert.equal((await page.evaluate(()=>window.quota.getState())).settings.order[0],'codex');await show({order:['claude','codex','gemini']});
+ // Typing keeps the notch open when the pointer leaves; without it the notch closes.
+ await page.click('#notch .add');await page.waitForSelector('#account-label');
+ if(await page.evaluate(()=>document.hasFocus())){await move(2,670);await page.waitForTimeout(500);assert.equal(await wide(),1,'typing keeps it open');}
+ // Tab on to the button beside it: the keyboard keeps it open as well.
+ if(await page.evaluate(()=>document.hasFocus())){await page.keyboard.press('Tab');await page.waitForTimeout(500);assert.equal(await wide(),1,'the keyboard keeps it open');}
+ await page.click('#cancel-add-account');await move(390,60);await move(2,670);await page.waitForSelector('#notch.away',{state:'attached'});assert.equal(await wide(),0);
+ // A drag that leaves the notch does not close it before the button is released.
+ await expand();await page.click('#notch [data-mode=pacing]');await page.locator('#notch .window .link').first().click();
+ const slider=await page.locator('#notch #pace-details input[type=range]').boundingBox();
+ await page.mouse.move(slider.x+20,slider.y+slider.height/2);await page.mouse.down();await page.mouse.move(2,675,{steps:3});await page.waitForTimeout(500);
+ assert.equal(await wide(),1,'a drag keeps it open');await page.mouse.up();
+ await page.evaluate(()=>document.activeElement.blur());await page.waitForSelector('#notch.away',{state:'attached'});
+ await expand();await page.click('#notch [data-mode=remaining]');
+ // Weather opens over an account's details, and a task opens over the weather.
+ await tab('accounts').click();await page.locator('#notch .card.claude .connection-status').click();await page.locator('#notch .card.alone').waitFor();
+ await tab('weather').click();assert.equal(await tab('weather').getAttribute('aria-selected'),'true');
+ await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.send('task-focus','none'));
+ await page.waitForFunction(()=>document.getElementById('notch').dataset.page==='tasks');
+ // A sign-in that waits for a code is still there after folding.
+ await app.evaluate(()=>{global.testAuth={claude:{pending:true,phase:'code',message:'',canSubmitCode:true}};});await show({locale:'zh-TW'});
+ await page.evaluate(()=>{activeDetail='claude';settingsOpen=false;render(state);});
+ await page.click('#notch .fold');await page.waitForSelector('#notch.away',{state:'attached'});await expand();
+ assert.equal(await page.evaluate(()=>activeDetail),'claude','the sign-in in progress comes back');
+ await app.evaluate(()=>{global.testAuth=undefined;});await show({locale:'zh-TW'});await page.evaluate(()=>{activeDetail=null;render(state);});await tab('quota').click();
+ // The floating island measures itself again after the notch is turned off.
+ await page.locator('#notch .service[data-provider=claude] .trend').click();await page.locator('#notch .card.alone .trend-chart').waitFor();
+ await show({notch:false});await page.evaluate(()=>{setView('accounts');return window.quota.expand(true);});await page.waitForTimeout(300);
+ assert.deepEqual(await page.evaluate(()=>[document.getElementById('island').parentElement===document.body,UsageTrends.active,[...document.querySelectorAll('#cards .card:not([hidden])')].every(c=>parseFloat(c.style.minHeight)>=90&&c.offsetHeight>=90&&!c.style.getPropertyValue('--trend-base'))]),[true,null,true]);
+ await page.evaluate(()=>window.quota.expand(false));await show({notch:true});await page.waitForSelector('#notch.away',{state:'attached'});
+ // A service without numbers leads to its account, where it can be reconnected.
+ await show({enabled:{claude:false}});await expand();await board.locator('.fix').click();await page.waitForSelector('#notch .account-actions');
+ await show({enabled:{claude:true}});const before=(await hits()).length;
+ await page.click('#notch .fold');await page.waitForSelector('#notch.away',{state:'attached'});assert.equal((await hits())[before],false);
+ assert.equal((await page.evaluate(()=>window.quota.getState())).expanded,false);
+ // Opened from elsewhere, such as the tray, it shows the notch as well.
+ await page.evaluate(()=>window.quota.expand(true));await page.waitForSelector('#notch.wide:not(.away)');assert.deepEqual(await old(),[]);
+ await page.waitForTimeout(500);assert.equal(await wide(),1,'stays open until it was visited');
+ await page.keyboard.press('Escape');await page.waitForSelector('#notch.away',{state:'attached'});await show({locale:'en'});
  await app.close();
  app=await launch();
  page=await app.firstWindow();
@@ -370,7 +436,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal(layout.bounds.y,layout.area.y);
  assert.ok(Math.abs(layout.bounds.x+layout.bounds.width/2-layout.area.x-layout.area.width/2)<=1);
  await expand();await page.click('#notch [data-page=weather]');await page.getByText('London · Offline').waitFor();
- await page.click('#notch [data-view=settings]');await page.waitForSelector('#notch-mode');
+ await page.click('#notch #settings-toggle');await page.waitForSelector('#notch-mode');
  await page.click('#notch-mode');await page.waitForSelector('#toggle');
  assert.equal((await page.evaluate(()=>window.quota.getState())).settings.notch,false);
  assert.deepEqual(errors,[]);console.log('Notch checks passed');
