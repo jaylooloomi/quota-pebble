@@ -122,6 +122,7 @@
     ['web-quota.json 損壞，請還原備份後重開','Restore web-quota.json from backup and restart.','web-quota.json を復元して再起動してください。','web-quota.json 백업을 복원하고 다시 시작하세요.'],
     ['web-quota.json.cleanup 損壞，請還原備份後重開','Restore web-quota.json.cleanup from backup and restart.','web-quota.json.cleanup を復元して再起動してください。','web-quota.json.cleanup 백업을 복원하고 다시 시작하세요.'],
     ['舊登入資料清理失敗，請解除鎖定後重試','Unlock the old sign-in data and retry cleanup.','以前のログインデータのロックを解除し、再試行してください。','이전 로그인 데이터 잠금을 해제하고 다시 시도하세요.'],
+    ['部分舊登入資料無法確認歸屬，已保留','Some old sign-in data was kept because ownership could not be verified.','所有者を確認できない古いログイン情報は保持しました。','소유자를 확인할 수 없는 이전 로그인 데이터를 보존했습니다.'],
     ['正在等待登出完成','Waiting for sign-out to finish','ログアウトの完了を待っています','로그아웃 완료 대기 중'],
     ['Chrome 登入資料仍在使用中','Chrome sign-in data is still in use.','Chrome のログイン情報は使用中です。','Chrome 로그인 데이터를 사용 중입니다.'],
     ['無法確認 Chrome 狀態，請稍後重試','Could not check Chrome. Try again later.','Chrome の状態を確認できません。後で再試行してください。','Chrome 상태를 확인할 수 없습니다. 나중에 다시 시도하세요.'],

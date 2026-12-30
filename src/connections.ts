@@ -10,16 +10,21 @@ export class Connections {
   private urls = new Map<ProviderId, string>();
   constructor(private service: { usesClaudeWeb?:boolean;prepareClaudeWeb?():Promise<boolean>;reopenClaudeWeb?():void;waitClaudeWeb?():Promise<void>|undefined;cancelLogin?(id:ProviderId):void|Promise<void>;login(id: ProviderId, open: (url: string) => Promise<void>, progress: (value: LoginProgress) => void): Promise<void>; submitCode(id: ProviderId, code: unknown): void },
     private poller: Poller, private open: (url: string) => Promise<void>, private changed: () => void, private focus: () => void, private connected?:()=>void) {}
-  private logoutJob?:Promise<void>;
-  finishLogout(work:()=>Promise<void>){
-    if(!this.logoutJob)this.logoutJob=work().finally(()=>{this.logoutJob=undefined;});
-    return this.logoutJob;
+  private logoutJobs=new Map<ProviderId,Promise<void>>();
+  finishLogout(work:()=>Promise<void>,id:ProviderId='claude'){
+    let job=this.logoutJobs.get(id);
+    if(!job){
+      job=work().finally(()=>this.logoutJobs.delete(id));
+      this.logoutJobs.set(id,job);
+    }
+    return job;
   }
   async prepareClaude(){
     if(this.states.claude?.pending){this.service.reopenClaudeWeb?.();return;}
     this.states.claude={pending:true,phase:'web_login',canReopen:true,automatic:!!this.service.usesClaudeWeb,message:this.service.usesClaudeWeb?'請在 Chrome 登入 Claude；完成後會自動關閉專用視窗並同步配額。若未自動關閉，可手動關窗。':'先在 Claude 網頁登入要監控的帳號，再按「已登入正確帳號，繼續授權」。'};const preparation=this.states.claude;this.changed();
     try{if(this.service.usesClaudeWeb){
-      if(this.logoutJob)await this.logoutJob.catch(()=>{});
+      const logout=this.logoutJobs.get('claude');
+      if(logout)await logout.catch(()=>{});
       if(this.cancellation)await this.cancellation;
       if(this.states.claude!==preparation)return;
       await this.service.prepareClaudeWeb?.();
@@ -47,10 +52,11 @@ export class Connections {
   }
   async login(id: ProviderId) {
     if (this.states[id]?.pending) return;
-    if(this.logoutJob){
+    const logout=this.logoutJobs.get(id);
+    if(logout){
       const waiting:ConnectionState={pending:true,phase:'waiting',message:'正在等待登出完成'};
       this.states[id]=waiting;this.changed();
-      await this.logoutJob.catch(()=>{});
+      await logout.catch(()=>{});
       if(this.states[id]!==waiting)return;
     }
     this.states[id] = { pending: true, phase: 'authorizing', message: '等待瀏覽器授權，完成後會自動同步配額…' };

@@ -13,9 +13,24 @@ if(process.versions.electron){
       return {provider,source:'Fixture',identityKey:'fixture-'+this.fixtureReads,windows:[{id:'weekly',label:'Weekly',usedPercent:this.fixtureReads===1?20:65}]};
     };
   }
+  const loginProvider=Providers.prototype.login,logoutProvider=Providers.prototype.logout;
+  Providers.prototype.login=async function(id,...args){
+    if(id==='codex'){global.codexSignedIn=true;return;}
+    return loginProvider.call(this,id,...args);
+  };
+  Providers.prototype.logout=async function(id){
+    if(id==='codex'){await new Promise(resolve=>global.releaseSignOut.push(resolve));return;}
+    return logoutProvider.call(this,id);
+  };
+  const {ClaudeWebSession}=require('../../dist/claude-web-session');
+  const readWeb=ClaudeWebSession.prototype.read;
+  ClaudeWebSession.prototype.read=async function(){
+    if(this.account?.identity==='web-B')return {provider:'claude',identityKey:'web-B',source:'Fixture',windows:[{id:'weekly',label:'Weekly',usedPercent:65}]};
+    return readWeb.call(this);
+  };
   const original=Providers.prototype.read;
   Providers.prototype.read=async function(id){
-    if(id==='claude'&&this.claudeWebBound)throw new ProviderError('network','offline');
+    if(id==='claude'&&this.claudeWebBound&&this.claudeWeb.account.identity!=='web-B')throw new ProviderError('network','offline');
     if(id==='claude')return original.call(this,id);
     return {provider:id,source:'Fixture',windows:[{id:'weekly',label:'Weekly',usedPercent:30}]};
   };
@@ -32,7 +47,7 @@ if(process.versions.electron){
   require('../../dist/main');
 }else{
   const {test}=require('node:test'),assert=require('node:assert/strict'),{_electron}=require('playwright');
-  for(const mode of ['empty','damaged','junction','offline-web','switch','separate'])test('isolated Claude startup and account changes: '+mode,async t=>{
+  for(const mode of ['empty','damaged','junction','offline-web','switch','separate','timeout','upgrade'])test('isolated Claude startup and account changes: '+mode,async t=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-account-check-'));
     const config=path.join(dir,'fixture'),web=path.join(dir,'claude-web'),profile=path.join(web,'primary');
     fs.mkdirSync(config);
@@ -41,13 +56,24 @@ if(process.versions.electron){
       fs.writeFileSync(path.join(config,'.credentials.json'),JSON.stringify({claudeAiOauth:{accessToken:'fixture-'+id,expiresAt:Date.now()+3600000}}));
     };
     login('A');
-    if(mode==='offline-web'){
+    const extra='claude-account-'+org,broken='claude-account-'+org.replace(/^1/,'2');
+    const accountDir=path.join(dir,'claude-accounts');
+    if(mode==='upgrade'){
+      for(const root of [profile,path.join(accountDir,extra,'web-quota')]){
+        fs.mkdirSync(path.join(root,org,'chrome-login'),{recursive:true});
+        fs.writeFileSync(path.join(root,'web-quota.json'),JSON.stringify({version:1,partition:'persist:pebble-claude-web-'+org.replace(/^1/,'3'),org,identity:'web-B'}));
+        fs.writeFileSync(path.join(root,'web-quota.json.cleanup'),JSON.stringify([['persist:pebble-claude-web-'+org,org]]));
+      }
+      fs.mkdirSync(path.join(accountDir,broken,'web-quota'),{recursive:true});
+      fs.writeFileSync(path.join(accountDir,broken,'web-quota','web-quota.json'),'[');
+      fs.writeFileSync(path.join(accountDir,'accounts.json'),JSON.stringify([{id:extra,label:'Legacy'},{id:broken,label:'Damaged'}]));
+    }else if(mode==='offline-web'){
       fs.mkdirSync(profile,{recursive:true});
       fs.writeFileSync(path.join(profile,'web-quota.json'),JSON.stringify({version:1,partition:'persist:pebble-claude-web-'+org,org,chromeDirectory:org}));
       fs.mkdirSync(path.join(profile,org,'chrome-login'),{recursive:true});
     }else if(mode==='junction'){
       const outside=path.join(dir,'outside');fs.mkdirSync(outside);fs.symlinkSync(outside,web,'junction');
-    }else if(mode!=='switch'&&mode!=='separate'){
+    }else if(mode!=='switch'&&mode!=='separate'&&mode!=='timeout'){
       fs.mkdirSync(profile,{recursive:true});fs.writeFileSync(path.join(profile,'web-quota.json.cleanup'),mode==='empty'?'':'[');
     }
     fs.writeFileSync(path.join(dir,'preferences.json'),JSON.stringify({compactTaskSummary:false,taskCompletionNotifications:false,morningHelloEnabled:false}));
@@ -79,6 +105,49 @@ if(process.versions.electron){
       assert.equal(fs.existsSync(path.join(profile,org)),false);
       assert.ok(fs.readFileSync(path.join(profile,'web-quota.json'),'utf8')==='null');
       return;
+    }
+    if(mode==='upgrade'){
+      await waitForUsage(65);
+      await page.locator('#toggle').click();await page.locator('#tab-accounts').click();
+      for(const id of ['claude',extra]){
+        const card=page.locator('.card[data-provider="'+id+'"]');
+        await card.locator('.cleanup-note').waitFor({timeout:5000});
+        assert.ok(await card.locator('.account-switch').isEnabled());
+        assert.ok(await card.locator('.account-logout').isEnabled());
+        assert.equal((await snapshot()).providers[id].reading.windows[0].usedPercent,65);
+      }
+      for(const id of [broken,extra]){
+        const card=page.locator('.card[data-provider="'+id+'"]');
+        await card.locator('.remove-account').click({timeout:5000});
+        await card.locator('.remove-confirm button').first().click();
+        await card.waitFor({state:'detached',timeout:8000});
+        assert.ok(!(await snapshot()).accounts.some(a=>a.id===id));
+      }
+      assert.ok(fs.existsSync(path.join(accountDir,extra,'web-quota',org)));
+      return;
+    }
+    if(mode==='timeout'){
+      await page.locator('#toggle').click();await page.locator('#tab-accounts').click();
+      const id=await page.evaluate(async()=>{
+        const {id}=await quota.addAccount('Fixture','codex');await quota.login(id);return id;
+      });
+      const card=page.locator('.card[data-provider="'+id+'"]');
+      await card.locator('.account-logout').click();
+      await card.locator('.confirm-logout').click();
+      await card.locator('.logout-confirm [role=alert]').waitFor({timeout:11000});
+      await app.evaluate(()=>{global.releaseSignOut.shift()();});
+      await card.locator('.logout-confirm').waitFor({state:'hidden',timeout:5000});
+      await page.evaluate(id=>quota.login(id),id);
+      await card.locator('.account-logout').waitFor();
+      assert.equal(await card.locator('.logout-confirm').isVisible(),false);
+      await page.evaluate(()=>{void quota.logout('codex');});
+      await app.evaluate(async()=>{for(let n=0;n<200&&!global.releaseSignOut.length;n++)await new Promise(r=>setTimeout(r,10));});
+      await page.evaluate(()=>quota.login('codex'));
+      assert.equal((await snapshot()).auth.codex.phase,'waiting');
+      assert.equal(await app.evaluate(()=>!!global.codexSignedIn),false);
+      await app.evaluate(()=>{global.releaseSignOut.shift()();});
+      await page.waitForFunction(async()=> (await quota.getState()).auth.codex?.phase==='ready',null,{timeout:5000});
+      assert.ok(await app.evaluate(()=>global.codexSignedIn));return;
     }
     if(mode==='separate'){
       const ids=await page.evaluate(async()=>{

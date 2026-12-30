@@ -26,7 +26,7 @@ const CODEX_KEYS = ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'CODEX_API_KEY', 'CODEX
 export class CodexAccount {
   private rpc: CodexRpc;
   private usage: CodexUsage;
-  private users = 0;
+  private last:Promise<unknown>=Promise.resolve();
   private signingIn: AbortController | null = null;
   constructor(private home: string, find: () => { file: string; args: string[]; env: NodeJS.ProcessEnv } = () => findCli('codex')) {
     this.rpc = new CodexRpc(() => {
@@ -38,28 +38,30 @@ export class CodexAccount {
   }
   // Codex runs only while it is needed, so many accounts do not mean many programs.
   private async using<T>(job: () => Promise<T>): Promise<T> {
-    this.users++;
-    try { return await job(); } finally { if (--this.users === 0) this.rpc.close(); }
+    const work=this.last.then(job).finally(()=>this.rpc.close());
+    this.last=work.catch(()=>{});
+    return work;
   }
   get bound(){try{checkProfilePath(this.home);return existsSync(path.join(this.home,'auth.json'));}catch{return false;}}
   async read(_id: ProviderId): Promise<Reading> {
-    if (!this.bound) throw signedOut();
-    return this.using(() => this.usage.read());
+    return this.using(async()=>{if(!this.bound)throw signedOut();return this.usage.read();});
   }
   async login(_id: ProviderId, open: Open): Promise<void> {
     if (this.signingIn) throw new ProviderError('auth', '登入正在進行中');
     checkProfilePath(this.home);
     const signingIn = this.signingIn = new AbortController();
-    try { await this.using(() => codexLogin(this.rpc, open, signingIn.signal)); } finally { this.signingIn = null; }
+    try { await this.using(()=>{if(signingIn.signal.aborted)throw cancelled();return codexLogin(this.rpc,open,signingIn.signal);}); } finally { this.signingIn = null; }
   }
   submitCode(): void { throw new ProviderError('auth', '此來源不接受授權碼'); }
   cancelLogin(): void { this.signingIn?.abort(); }
   async logout(): Promise<void> {
     checkProfilePath(this.home);
-    await this.using(() => this.rpc.call('account/logout'));
-    if(this.bound)throw new ProviderError('auth','登出未完成，請稍後重試');
+    await this.using(async()=>{
+      await this.rpc.call('account/logout');
+      if(this.bound)throw new ProviderError('auth','登出未完成，請稍後重試');
+    });
   }
-  async close(): Promise<void> { this.cancelLogin(); this.rpc.close(); }
+  async close(): Promise<void> { this.cancelLogin(); this.rpc.close(); await this.last; }
 }
 
 const AGY_KEYS = ['AGY_ADC_AUTH', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_CLOUD_QUOTA_PROJECT',
@@ -123,16 +125,53 @@ export class AgyAccount {
   // keeps the usage history of two accounts apart.
   private get identityFile() { return path.join(this.home, 'sign-in-id'); }
   private identity() { try { return readFileSync(this.identityFile, 'utf8') || undefined; } catch { return undefined; } }
-  // agy does not sign in again while it has a login, so the old one steps aside until the new one is there.
-  private setAside() { for (const file of this.logins()) renameSync(file, file + '.kept'); }
-  private settle() {
+  private get journal(){return path.join(this.home,'sign-in-switch.json');}
+  private atomic(file:string,value:string){
+    writeFileSync(file+'.tmp',value,{mode:0o600,flush:true});
+    renameSync(file+'.tmp',file);
+  }
+  private setAside(){
+    const next=randomUUID(),files=this.logins();
+    this.atomic(this.journal,JSON.stringify({next,previous:files.map(file=>path.basename(file))}));
+    for(const file of files)renameSync(file,file+'.kept');
+    return next;
+  }
+  private recovering=false;
+  private settle(){
     this.cleanupPending=true;
-    const done = this.logins().length > 0;
-    for (const file of this.files(true)) if (done) rmSync(file, { force: true }); else renameSync(file, file.slice(0, -'.kept'.length));
+    this.recovering=true;
+    const active=this.logins(),kept=this.files(true);
+    if(existsSync(this.journal)){
+      const {next,previous}=JSON.parse(readFileSync(this.journal,'utf8'));
+      if(typeof next!=='string'||!/^[-a-f0-9]{36}$/.test(next)||!Array.isArray(previous)||
+        !previous.every(name=>typeof name==='string'&&/^antigravity-oauth-token(-unified)?$/.test(name)))throw signedOut();
+      // The atomic identity rename is the commit point. Until then, restore
+      // every original file, including a partially completed set-aside.
+      const current=existsSync(this.identityFile)?readFileSync(this.identityFile,'utf8'):undefined;
+      if(current===next){
+        if(!active.length)throw signedOut();
+        this.recovering=false;
+        for(const file of kept)rmSync(file,{force:true});
+      }else{
+        for(const file of active)if(!previous.includes(path.basename(file)))rmSync(file,{force:true});
+        for(const file of kept)renameSync(file,file.slice(0,-5));
+      }
+      rmSync(this.journal,{force:true});
+    }else if(kept.length){
+      // Older releases left no commit evidence. Recover the backed-up login
+      // under a fresh history identity when both generations are present.
+      if(active.length){
+        this.atomic(this.identityFile,randomUUID());
+        for(const file of active)if(!kept.includes(file+'.kept'))rmSync(file,{force:true});
+      }
+      for(const file of kept)renameSync(file,file.slice(0,-5));
+    }
+    this.recovering=false;
     this.cleanupPending=false;
   }
   read(_id: ProviderId): Promise<Reading> { return this.alone(() => this.readUsage()); }
   private async readUsage(): Promise<Reading> {
+    if(this.recovering)this.settle();
     if (!this.logins().length) throw signedOut();
     if (!this.command()) throw new ProviderError('missing_cli', '找不到 Antigravity 指令，請先安裝 agy');
     const reading = await this.usage.read(parseAntigravitySummary);
@@ -155,10 +194,10 @@ export class AgyAccount {
         }
         let committed=false;
         try {
-          this.setAside();
+          const next=this.setAside();
           await this.signIn(command, open, progress);
           if (!this.logins().length) throw new ProviderError('auth', '登入未完成，請重試');
-          writeFileSync(this.identityFile, randomUUID(), { mode: 0o600 });
+          this.atomic(this.identityFile,next);
           committed=true;
         } finally {
           // A locked backup must not make a successful switch look like a failed one.
@@ -179,6 +218,7 @@ export class AgyAccount {
       this.signingIn = stop;
       this.answered = () => { codeTimer = setTimeout(() => stop(new ProviderError('auth', '授權碼驗證逾時，請重新登入取得新授權碼。')), this.timeouts.code); };
       child.stdout.setEncoding('utf8').on('data', (text: string) => {
+        if(ended!==undefined)return;
         const lines = (line + text).split(/\r?\n/); line = lines.pop()!.slice(-16_384);
         for (const one of lines) {
           const found = link ? null : agySignInLink(one);
@@ -210,7 +250,8 @@ export class AgyAccount {
     return this.alone(async()=>{
       // Delete backups first. Otherwise a restart could restore a retired login.
       for(const file of [...this.files(true),...this.logins()])rmSync(file,{force:true});
-      this.cleanupPending=false;
+      rmSync(this.journal,{force:true});
+      this.cleanupPending=false;this.recovering=false;
     });
   }
   // Resolves once agy is gone, so that it cannot write into a folder that is being removed.

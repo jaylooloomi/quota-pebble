@@ -43,13 +43,18 @@ export class ClaudeWebSession {
           if(!Array.isArray(row)||row.length!==2||!this.valid(row[0],row[1]))throw Error();
           const [partition,dir]=row;
           if(partition===this.binding?.partition&&dir===(this.binding?.chromeDirectory??null))continue;
-          if(!this.owned(partition,dir))throw Error();
+          // v1.34.0 wrote pairs without ownership markers. Keep them inert
+          // across queue rewrites, including records copied from another card.
+          if(!this.owned(partition,dir)){this.unverified.push([partition,dir]);continue;}
           this.retired.set(partition,dir??undefined);
         }
       }
-    }catch{this.blocked=record==='web-quota.json'?'web-quota.json 損壞，請還原備份後重開':'web-quota.json.cleanup 損壞，請還原備份後重開';}
+    }catch{this.damagedRecord=true;this.blocked=record==='web-quota.json'?'web-quota.json 損壞，請還原備份後重開':'web-quota.json.cleanup 損壞，請還原備份後重開';}
   }
   blocked?:string;
+  private unverified:[string,string|null][]=[];
+  get cleanupWarning(){return this.unverified.length?'部分舊登入資料無法確認歸屬，已保留':undefined;}
+  damagedRecord=false;
   private guard(){
     if(this.blocked)throw new ProviderError('auth',this.blocked);
     checkProfilePath(this.root);
@@ -60,7 +65,7 @@ export class ClaudeWebSession {
   }
   private marker(partition:string){return this.file+'.owner-'+partition.slice(-36);}
   private owned(partition:string,dir?:string|null){
-    return readFileSync(this.marker(partition),'utf8')===JSON.stringify([path.resolve(this.root),partition,dir??null]);
+    try{return readFileSync(this.marker(partition),'utf8')===JSON.stringify([path.resolve(this.root),partition,dir??null]);}catch{return false;}
   }
   retryCleanup(){this.guard();return this.track(this.clean());}
   private context(partition:string){
@@ -181,7 +186,7 @@ export class ClaudeWebSession {
   private persistQueue(){
     checkProfilePath(this.root);
     const file=this.file+'.cleanup';
-    writeFileSync(file+'.tmp',JSON.stringify([...this.retired]),{mode:0o600});
+    writeFileSync(file+'.tmp',JSON.stringify([...this.unverified,...this.retired]),{mode:0o600});
     renameSync(file+'.tmp',file);
   }
   private queue(item:{partition:string;chromeDirectory?:string}){
@@ -198,7 +203,11 @@ export class ClaudeWebSession {
       for(const [partition,dir] of this.retired){
         this.guard();
         if(partition===this.pending?.partition||partition===this.binding?.partition||dir&&dir===this.binding?.chromeDirectory)continue;
-        if(!this.owned(partition,dir))throw Error('Login owner mismatch');
+        if(!this.owned(partition,dir)){
+          this.unverified.push([partition,dir??null]);
+          this.retired.delete(partition);
+          continue;
+        }
         if(dir)await deleteChromeProfile(path.join(this.root,dir,'chrome-login'));
         await session.fromPartition(partition).clearStorageData();
         this.retired.delete(partition);

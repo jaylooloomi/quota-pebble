@@ -77,7 +77,7 @@ export class Accounts {
   snapshot(){
     const accounts:any[]=[],providers:Record<string,unknown>={},auth:Record<string,unknown>={},enabled:Record<string,boolean>={},visible:Record<string,boolean>={},reservePercent:Record<string,number>={},paceWindows:Record<string,string>={};
     for(const e of this.entries.values()){
-      const p=e.profile;accounts.push({id:p.id,label:p.label,provider:e.kind,...(e.service instanceof Providers?{bound:e.service.claudeWebBound,blocked:e.service.claudeBlocked}:{bound:e.service.bound,blocked:e.service.blocked}),...(p.removing?{removing:true}:{}),...((e.service instanceof Providers?e.service.claudeCleanupPending:e.service.cleanupPending)?{cleanupPending:true}:{})});providers[p.id]=e.poller.states[e.kind];auth[p.id]=e.connections.states[e.kind];
+      const p=e.profile;accounts.push({id:p.id,label:p.label,provider:e.kind,...(e.service instanceof Providers?{bound:e.service.claudeWebBound,blocked:e.service.claudeBlocked,damagedRecord:e.service.claudeDamagedRecord,cleanupWarning:e.service.claudeCleanupWarning}:{bound:e.service.bound,blocked:e.service.blocked}),...(p.removing?{removing:true}:{}),...((e.service instanceof Providers?e.service.claudeCleanupPending:e.service.cleanupPending)?{cleanupPending:true}:{})});providers[p.id]=e.poller.states[e.kind];auth[p.id]=e.connections.states[e.kind];
       enabled[p.id]=p.enabled;visible[p.id]=p.visible;reservePercent[p.id]=p.reserve;paceWindows[p.id]=p.window;
     }
     return {accounts,providers,auth,enabled,visible,reservePercent,paceWindows};
@@ -98,16 +98,19 @@ export class Accounts {
       e.profile.enabled=false;e.poller.setEnabled(e.kind,false);await e.poller.signedOut(e.kind);
       if(!e.connections.states[e.kind]?.pending)delete e.connections.states[e.kind];
       this.save();this.changed();
-    });
+    },e.kind);
   }
   async remove(id:unknown){
     const e=this.entry(id);
     if(e.service.blocked)throw new ProviderError('auth',e.service.blocked);
-    if(e.service instanceof Providers&&e.service.claudeBlocked)throw new ProviderError('auth',e.service.claudeBlocked);
+    if(e.service instanceof Providers&&e.service.claudeBlocked&&!e.service.claudeDamagedRecord)throw new ProviderError('auth',e.service.claudeBlocked);
     e.profile.removing=true;e.profile.enabled=false;this.save();
-    await this.cancel(id);e.poller.setEnabled(e.kind,false);await e.poller.signedOut(e.kind);await e.service.close();
+    const preserveUnknown=e.service instanceof Providers&&!!e.service.claudeCleanupWarning;
+    await this.cancel(id);
+    if(preserveUnknown&&e.service instanceof Providers&&!e.service.claudeBlocked)await e.service.logout(e.kind);
+    e.poller.setEnabled(e.kind,false);await e.poller.signedOut(e.kind);await e.service.close();
     const directory=this.directory(e.profile.id);checkProfilePath(directory);
-    await rm(directory,{recursive:true,force:true,maxRetries:0});
+    if(!preserveUnknown)await rm(directory,{recursive:true,force:true,maxRetries:0});
     e.removed=true;this.entries.delete(e.profile.id);this.save();this.changed();
   }
   patch(patch:any){

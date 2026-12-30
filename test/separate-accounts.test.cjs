@@ -109,6 +109,9 @@ test('Antigravity can retry locked recovery without losing its active login',asy
   const current=token(home),kept=current+'.kept';
   fs.mkdirSync(path.dirname(current),{recursive:true});
   fs.writeFileSync(current,'fixture');fs.writeFileSync(kept,'fixture');
+  const next=require('node:crypto').randomUUID();
+  fs.writeFileSync(path.join(home,'sign-in-id'),next);
+  fs.writeFileSync(path.join(home,'sign-in-switch.json'),JSON.stringify({next,previous:[path.basename(current)]}));
   const locked=t.mock.method(fs,'rmSync',()=>{throw Error('busy');});
   const account=agy(home);
   assert.ok(account.cleanupPending);assert.ok(account.bound);
@@ -175,3 +178,38 @@ for(const phase of ['registered','backup','new-login','identity-temp','committed
     }
   });
 }
+
+test('Codex queues sign-out behind a running quota read',async t=>{
+  const home=temp();t.after(()=>remove(home));
+  const file=path.join(home,'auth.json');fs.writeFileSync(file,'{}');
+  const account=new CodexAccount(home,()=>{throw Error('fixture only');});
+  let release,loggedOut=false;
+  account.usage.read=()=>new Promise(resolve=>release=resolve);
+  account.rpc.call=async()=>{loggedOut=true;fs.unlinkSync(file);};
+  const reading=account.read('codex');await new Promise(r=>setImmediate(r));
+  const logout=account.logout();await new Promise(r=>setImmediate(r));
+  assert.equal(loggedOut,false);release({});await Promise.all([reading,logout]);assert.ok(loggedOut);
+});
+test('late Antigravity URL after cancel does not open a browser',async t=>{
+  const {EventEmitter}=require('node:events'),{PassThrough}=require('node:stream');
+  const home=temp();t.after(()=>remove(home));
+  const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),kill(){}});
+  t.mock.method(require('node:child_process'),'spawn',()=>child);
+  const account=agy(home);let opens=0;
+  const result=account.signIn({file:'fixture',args:[],env:{}},async()=>{opens++;},()=>{});
+  account.cancelLogin();
+  child.stdout.write('https://accounts.google.com/o/oauth2/auth?response_type=code&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=s\n');
+  child.emit('exit',1);await assert.rejects(result,{code:'auth'});assert.equal(opens,0);
+});
+test('identity rename failure restores previous Antigravity login and identity',async t=>{
+  const home=temp();t.after(()=>remove(home));const account=agy(home);
+  await signIn(account,'15');const old=(await account.read('gemini')).identityKey;
+  const rename=fs.renameSync;
+  const locked=t.mock.method(fs,'renameSync',(from,to)=>{
+    if(to===path.join(home,'sign-in-id'))throw Error('interrupted');
+    return rename(from,to);
+  });
+  await assert.rejects(signIn(account,'85'));locked.mock.restore();
+  const reading=await agy(home).read('gemini');assert.equal(reading.identityKey,old);
+  assert.equal(Math.round(reading.windows[0].usedPercent),15);
+});

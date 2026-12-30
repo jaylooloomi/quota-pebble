@@ -133,7 +133,7 @@ function sourceFor(id){
   if(id!=='gemini'&&baseId(id)==='gemini')return '透過官方 agy 指令讀取這組帳號的配額；登入保存在獨立資料夾。';
   return baseId(id)==='codex'?'官方 Codex app-server · account/rateLimits/read。由 Codex CLI 管理 ChatGPT 帳號授權。':state.claudeQuotaSource==='web'?id==='claude'?'沿用 Claude Code 的登入；過期時改用同一帳號的 Chrome 登入。每 15 分鐘更新配額。':'使用 Chrome 登入，完成後自動關閉專用視窗並同步；每 15 分鐘更新配額。':'官方 Claude Code 管理登入，讀取本機授權後查詢 Claude OAuth 用量端點。';
 }
-function startLogin(id){activeDetail=id;settingsOpen=false;render(state);if(!state.auth[id]?.pending)void api.login(id);}
+function startLogin(id){confirmLogout=null;activeDetail=id;settingsOpen=false;render(state);if(!state.auth[id]?.pending)void api.login(id);}
 function makeCards(){
   for(const id of ids){
     if(cardNodes[id])continue;
@@ -196,10 +196,11 @@ function makeCards(){
       note.textContent=paceText(isExtra(id)?'只登出此獨立帳號，不影響其他帳號。':'登出也會影響本機官方 CLI，確定繼續？');confirmLogout=id;render(state);});
     card.querySelector('.cancel-logout').addEventListener('click',()=>{confirmLogout=null;render(state);});
     card.querySelector('.confirm-logout').addEventListener('click',async()=>{
+      if(confirmLogout!==id||logoutBusy===id)return;
       logoutBusy=id;render(state);
       let result;
       try{result=await api.logout(id);}catch{result={ok:false,message:'登出未完成，請稍後重試'};}
-      finally{logoutBusy=null;confirmLogout=null;const next=await api.getState();if(!result?.ok){activeDetail=null;confirmLogout=id;
+      finally{logoutBusy=null;const next=await api.getState();if(result?.ok){if(confirmLogout===id)confirmLogout=null;}else if(confirmLogout===id){activeDetail=null;
         const note=card.querySelector('.logout-confirm p');note.setAttribute('role','alert');note.textContent=result.message||'登出未完成，請稍後重試';}render(next);}
     });
     card.querySelector('.cancel-login').addEventListener('click',async()=>{
@@ -319,18 +320,20 @@ function renderCard(id){
   const bound=id==='claude'?state.claudeWebBound:profile?.bound;
   const blocked=id==='claude'?state.claudeBlocked:profile?.blocked;
   const cleanup=card.querySelector('.cleanup-note');
-  cleanup.hidden=!blocked&&!pendingCleanup&&!profile?.removing;
-  cleanup.querySelector('p').textContent=blocked||(profile?.removing?'移除未完成，請稍後重試':'登入資料待清理');
-  cleanup.querySelector('button').hidden=!!blocked||!!profile?.removing;
+  const warning=id==='claude'?state.claudeCleanupWarning:profile?.cleanupWarning;
+  cleanup.hidden=!warning&&!blocked&&!pendingCleanup&&!profile?.removing;
+  cleanup.querySelector('p').textContent=blocked||(profile?.removing?'移除未完成，請稍後重試':pendingCleanup?'登入資料待清理':warning||'');
+  cleanup.querySelector('button').hidden=!pendingCleanup||!!blocked||!!profile?.removing;
   if(blocked||profile?.removing){
     switchButton.disabled=true;
     for(const control of card.querySelectorAll('.connect-primary,.login'))control.disabled=true;
   }
-  if(profile)card.querySelector('.remove-account').disabled=!!blocked;
+  if(profile)card.querySelector('.remove-account').disabled=!!blocked&&!profile.damagedRecord;
   const logoutButton=card.querySelector('.account-logout');
   logoutButton.textContent=usesAntigravity?'中斷連接':'登出';
   logoutButton.hidden=usesAntigravity?!s.enabled:id==='gemini'||(!s.reading&&!bound&&!pendingCleanup);
   logoutButton.disabled=!!blocked||!!profile?.removing||!!auth?.pending||logoutBusy===id;
+  if(confirmLogout===id&&(auth?.pending||s.status==='signed_out'&&!bound&&!pendingCleanup))confirmLogout=null;
   card.querySelector('.logout-confirm').hidden=confirmLogout!==id;
   for(const button of card.querySelectorAll('.logout-confirm button'))button.disabled=logoutBusy===id;
   if(!isExtra(id))renderCompact(id);

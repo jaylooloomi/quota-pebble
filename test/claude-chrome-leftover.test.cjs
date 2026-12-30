@@ -104,7 +104,7 @@ test('a redirected profile and a Chrome User Data descendant are rejected',async
   assert.throws(()=>chromeLoginArgs(path.join(root,'Google','Chrome','User Data',uuid,'chrome-login')));
 });
 test('damaged cleanup files and redirected parents isolate one account',async()=>{
-  for(const content of ['', '[', '{}',JSON.stringify([['persist:pebble-claude-web-'+uuid,null]])]){
+  for(const content of ['', '[', '{}',JSON.stringify([['invalid',null]])]){
     const root=folder(),file=path.join(root,'web-quota.json.cleanup');fs.writeFileSync(file,content);
     const bad=new ClaudeWebSession(root);assert.ok(bad.blocked);
     await assert.rejects(bad.prepare());await assert.rejects(bad.logout());assert.equal(fs.readFileSync(file,'utf8'),content);
@@ -126,7 +126,7 @@ test('registration precedes opening, survives interruption and protects foreign 
   const next=new ClaudeWebSession(root);await next.prepare();const dir=next.pending.chrome.directory;
   assert.ok(fs.existsSync(dir));const restarted=new ClaudeWebSession(root);assert.ok(restarted.cleanupPending);
   const foreign=folder();fs.copyFileSync(file,path.join(foreign,'web-quota.json.cleanup'));
-  assert.ok(new ClaudeWebSession(foreign).blocked);
+  const copied=new ClaudeWebSession(foreign);assert.ok(copied.cleanupWarning);await copied.retryCleanup();assert.ok(fs.existsSync(dir));
   await restarted.retryCleanup();assert.equal(fs.existsSync(dir),false);
   const fresh=new ClaudeWebSession(root);await fresh.prepare();fs.mkdirSync(file+'.tmp');
   await assert.rejects(fresh.cancel());assert.equal(closed,1);assert.ok(JSON.parse(fs.readFileSync(file)).length);
@@ -215,4 +215,30 @@ test('explicit Claude logout survives a damaged cleanup file while a never-bound
     if(saved===null){await assert.rejects(service.read('claude'),{code:'auth'});assert.equal(reads,0);}
     else assert.equal((await service.read('claude')).identityKey,'local');
   }
+});
+
+test('explicit removal works for damaged Claude records and preserves unowned legacy data',async t=>{
+  const {Accounts}=require('../dist/accounts'),{Providers}=require('../dist/providers');
+  for(const damaged of [false,true]){
+    const root=folder(),create=()=>new Accounts(root,dir=>new Providers({close(){}},()=> 'code_assist',dir,new ClaudeWebSession(path.join(dir,'web-quota'))),async()=>{},()=>{},()=>{});
+    const id=create().add('Fixture'),web=path.join(root,id,'web-quota'),unknown=path.join(web,uuid);
+    fs.mkdirSync(unknown);
+    fs.writeFileSync(path.join(web,'web-quota.json.cleanup'),damaged?'[':JSON.stringify([['persist:pebble-claude-web-'+uuid,uuid]]));
+    const restored=create();await restored.remove(id);
+    assert.equal(create().has(id),false);assert.equal(fs.existsSync(unknown),!damaged);
+  }
+});
+
+test('a missing owner at cleanup time only skips that row and survives restart',async()=>{
+  const root=folder(),web=new ClaudeWebSession(root);
+  const id=()=>require('node:crypto').randomUUID();
+  const partitions=[id(),id()];
+  for(const value of partitions){
+    fs.mkdirSync(path.join(root,value,'chrome-login'),{recursive:true});
+    web.queue({partition:'persist:pebble-claude-web-'+value,chromeDirectory:value});
+  }
+  fs.unlinkSync(path.join(root,'web-quota.json.owner-'+partitions[0]));
+  await web.retryCleanup();
+  assert.ok(fs.existsSync(path.join(root,partitions[0])));assert.equal(fs.existsSync(path.join(root,partitions[1])),false);
+  assert.ok(new ClaudeWebSession(root).cleanupWarning);
 });

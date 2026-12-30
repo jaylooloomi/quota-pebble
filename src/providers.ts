@@ -36,6 +36,8 @@ export class Providers {
   async matchesClaudeLogin(identity:string,credentialsChanged:boolean){
     return this.claudeCode.matches(identity,credentialsChanged);
   }
+  get claudeCleanupWarning(){return this.claudeWeb?.cleanupWarning;}
+  get claudeDamagedRecord(){return this.claudeWeb?.damagedRecord;}
   get claudeBlocked(){return this.claudeWeb?.blocked;}
   retryClaudeCleanup(){return this.claudeWeb?.retryCleanup();}
   get claudeCleanupPending(){return !!this.claudeWeb?.cleanupPending;}
@@ -63,8 +65,8 @@ export class Providers {
   private async readClaude(): Promise<Reading> {
     const web = this.claudeWeb;
     if (!web) return this.claudeCode.read();
-    if(web.blocked&&!this.claudeConfigDir)return this.claudeCode.read();
-    if (this.claudeConfigDir || web.signedOut) return web.read();
+    if(web.signedOut||this.claudeConfigDir)return web.read();
+    if(web.blocked)return this.claudeCode.read();
     const own = await this.claudeCode.account(), bound = web.account;
     if (bound && (!bound.identity || !own || bound.org !== own.org || bound.identity !== own.identity)) return web.read();
     try {
