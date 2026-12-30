@@ -38,6 +38,13 @@ test('task numbers appear only when there is current evidence of work',()=>{
   assert.deepEqual(taskSummary(tasks(1,3,{liveCoverage:false}),'zh-TW'),[]);
   for(const none of [undefined,null,{liveCoverage:true}])assert.deepEqual(taskSummary(none,'zh-TW'),[]);
 });
+test('Codex defaults to main limits while retaining an explicitly selected Spark limit',()=>{
+  const {paceWindow}=require('../src/ui/presentation');
+  const limits=[w('5h',40),w('7 天',20),w('spark5',95,{scoped:true}),w('spark7 天',99,{scoped:true})];
+  assert.equal(paceWindow(limits),limits[1]);
+  assert.deepEqual(pickWindows('codex',limits,paceWindow(limits)),limits.slice(0,2));
+  assert.deepEqual(pickWindows('codex',limits,paceWindow(limits,'spark5')),[limits[0],limits[2]]);
+});
 test('Claude shows the selected model limit even when exhausted',()=>{
   for(const id of ['claude','claude-account-2'])for(const used of [5,100]){
     const limits=[w('five_hour',20),w('seven_day',40),w('seven_day_opus',used)];

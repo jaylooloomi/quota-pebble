@@ -91,7 +91,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.evaluate(({ipcMain})=>{global.notchHits=[];ipcMain.removeHandler('notch-hit');ipcMain.handle('notch-hit',(_,v)=>{global.notchHits.push(v);});});
  // Work in progress is counted on the compact notch; a waiting task turns it orange.
  const push=tasks=>app.evaluate(({BrowserWindow},tasks)=>{global.testTasks=tasks;const win=BrowserWindow.getAllWindows()[0];
-   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&value.tasks||global.testTasks?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders},auth:{...value.auth,...global.testAuth},...global.testRoot}:value);}
+   if(!global.realSend){global.realSend=win.webContents.send.bind(win.webContents);win.webContents.send=(channel,value)=>global.realSend(channel,channel==='state'&&(value.tasks||global.testTasks)?{...value,tasks:{...value.tasks,...global.testTasks},providers:{...value.providers,...global.testProviders},auth:{...value.auth,...global.testAuth},...global.testRoot}:value);}
  },tasks).then(()=>page.evaluate(()=>window.quota.settings({remaining:true})));
  const chips=()=>page.locator('#notch .peek .task').allTextContents();
  const orange=()=>page.locator('#notch').evaluate(n=>[n.classList.contains('waiting'),getComputedStyle(n,'::after').backgroundImage.includes('255, 159, 67')]);
@@ -155,7 +155,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal(await page.locator('#notch .peek').evaluate(n=>n.matches(':hover')&&getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
  await move(390,30);await page.waitForTimeout(450);assert.equal(await away(),0);
  await move(390,200);await page.waitForTimeout(420);assert.equal(await away(),1);assert.equal((await hits()).at(-1),false);
- const expand=async()=>{await move(390,4);await page.waitForSelector('#notch:not(.away)');await page.locator('#notch .peek').click();await page.waitForSelector('#notch.wide');};
+ const expand=async()=>{
+   // The away class is set before the previous panel has finished folding.
+   await page.waitForFunction(()=>!document.querySelector('#notch').getAnimations().length);
+   await page.mouse.move(2,312);
+   await page.mouse.move(390,4);
+   await page.waitForSelector('#notch:not(.away)');
+   await page.waitForFunction(()=>!document.querySelector('#notch').getAnimations().length);
+   await page.locator('#notch .peek').click();await page.waitForSelector('#notch.wide');
+ };
  await push({liveCoverage:true,inferred:true,counts:{waiting:1,running:3},rows:[]});await page.waitForTimeout(400);
  assert.deepEqual(await orange(),[true,true]);await shot('hidden-waiting');
  // Opening the notch starts on the quota page.
@@ -195,6 +203,33 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    assert.deepEqual(await page.locator('#notch nav button,#notch .tools button,#notch .window>span,#notch .window small span').evaluateAll(nodes=>
      nodes.filter(n=>n.scrollWidth>n.clientWidth).map(n=>[n.textContent,n.scrollWidth,n.clientWidth])),[],locale);
  }
+ const reset=new Date(Date.now()+2*864e5).toISOString();
+ const sample=(id,label,usedPercent,group)=>({id,label,usedPercent,group,resetsAt:reset});
+ const readyProvider=(provider,windows)=>({enabled:true,status:'ready',updatedAt:new Date().toISOString(),reading:{provider,windows}});
+ await app.evaluate((_,providers)=>{global.testProviders=providers;},{
+   claude:readyProvider('claude',[sample('five_hour','本次工作階段',20),sample('seven_day_fable','Fable · Code · 每週',100)]),
+   codex:readyProvider('codex',[sample('spark5','GPT-5.3-Codex-Spark · 5 小時',40),sample('spark7','GPT-5.3-Codex-Spark · 7 天',80)]),
+   gemini:readyProvider('gemini',[sample('g5','Claude · 5 小時',50,'Claude and GPT models'),sample('gw','Argon · 每週',60,'Gemini 4 Argon')])
+ });
+ for(const width of [784,710,600,440]){
+   await narrow.send('Emulation.setDeviceMetricsOverride',{width,height:680,deviceScaleFactor:1,mobile:false});
+   await page.waitForTimeout(450);
+   for(const locale of ['zh-TW','en','ja','ko']){
+     await show({locale,paceWindows:{claude:'seven_day_fable'}});
+     const key='quota-long-'+width+'-'+locale;
+     assert.equal(await page.evaluate(()=>innerWidth),width);
+     await page.screenshot({path:path.join(dir,key+'.png'),clip:{x:0,y:0,width,height:430}});
+     const labels=board.locator('.window>span');
+     assert.equal(await labels.count(),6,key);
+     assert.deepEqual(await labels.evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth||
+       n.scrollHeight>n.clientHeight||n.closest('.window').offsetHeight>n.closest('.service').clientHeight).map(n=>[n.textContent,n.scrollWidth,n.clientWidth,n.scrollHeight,n.clientHeight])),[],key);
+     const spark=await board.locator('[data-provider=codex] .window>span').allTextContents();
+     assert.deepEqual(spark.map(t=>t.match(/Spark · (\d+)/)?.[1]),['5','7'],key);
+     assert.deepEqual(await page.locator('#cards [data-provider=codex] .window-label').allTextContents(),
+       spark.map(t=>'GPT-5.3-Codex-'+t),key);
+     assert.equal(await board.locator('.danger b').first().evaluate(n=>getComputedStyle(n).color),'rgb(255, 133, 133)');
+   }
+ }
  const opusWindows=['five_hour','seven_day','seven_day_opus'].map((id,i)=>({
    id,label:['本次工作階段','每週 · 所有模型','Opus · 每週'][i],usedPercent:[20,40,100][i],resetsAt:new Date(Date.now()+864e5).toISOString()
  }));
@@ -219,7 +254,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.evaluate((_,providers)=>{global.testProviders=providers;},{
    claude:{enabled:true,status:'signed_out',reading:null,error:null,updatedAt:null},
    gemini:{enabled:true,status:'ready',updatedAt:new Date().toISOString(),reading:{provider:'gemini',plan:null,source:'t',windows:[limit('g5','Gemini · 5 小時',20,'Gemini Models'),limit('gw','Gemini · 每週',30,'Gemini Models')]}},
-   codex:{enabled:true,status:'ready',updatedAt:new Date().toISOString(),reading:{provider:'codex',plan:'Enterprise Agreement Plan',source:'t',windows:[limit('5h','5 小時',60),limit('7d','7 天',40),limit('s5','Spark 5 小時',50),limit('s7','Spark 7 天',10)]}}});
+   codex:{enabled:true,status:'ready',updatedAt:new Date().toISOString(),reading:{provider:'codex',plan:'Enterprise Agreement Plan',source:'t',windows:[limit('5h','5 小時',60),limit('7d','7 天',40),limit('s5','GPT-5.3-Codex-Spark · 5 小時',50),limit('s7','GPT-5.3-Codex-Spark · 7 天',10)]}}});
  for(const locale of ['en','ko','zh-TW','ja']){
    await show({locale});
    const same=await page.evaluate(()=>{
@@ -235,6 +270,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.ok(await board.locator('.service[data-provider=codex] h3').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'a long plan never squeezes the name');
  assert.deepEqual((await cards()).find(c=>c.id==='codex').values,['40%','60%']);
  assert.equal(await board.locator('.service[data-provider=codex] .more').textContent(),'+2');await shot('quota-real');
+ await show({locale:'en'});
+ await board.locator('.service[data-provider=codex] .more').click();
+ const details=page.locator('#quota-details');
+ await details.waitFor();
+ assert.equal(await details.locator('h2').textContent(),'Codex · All quota limits');
+ assert.deepEqual(await details.locator('h3').allTextContents(),['Codex','GPT-5.3-Codex-Spark']);
+ assert.deepEqual(await details.locator('.group-limit>span').allTextContents(),['5 hours','7 days','5 hours','7 days']);
+ assert.equal(await details.locator('.quota-details-note').isVisible(),false);
+ await shot('codex-limits');
+ await page.click('#notch .back');await board.waitFor();await show({locale:'ja'});
  await app.evaluate(()=>{global.testProviders=undefined;});
  // With every service hidden there is still a way on.
  await show({visible:{claude:false,codex:false,gemini:false},locale:'zh-TW'});
@@ -251,6 +296,36 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
      assert.equal(await board.locator('.service').count(),total);
    }
    if(total!==5)await shot('quota-'+total);
+   if(total<5)continue;
+   const metrics=await page.context().newCDPSession(page);
+   await app.evaluate((_,providers)=>{global.testProviders=providers;},{
+     codex:readyProvider('codex',[sample('5h','5 小時',70),sample('7d','7 天',60),
+       {...sample('spark5','GPT-5.3-Codex-Spark · 主要窗口',90),scoped:true},
+       {...sample('spark7','GPT-5.3-Codex-Spark · 次要窗口',99),scoped:true}]),
+     gemini:readyProvider('gemini',[sample('pro','gemini-3-pro-preview · REQUESTS',1),sample('flash','gemini-flash',10)]),
+     claude:readyProvider('claude',[sample('five_hour','本次工作階段',15),sample('seven_day_scoped','模型專屬 · 每週',70)])
+   });
+   for(const width of [440,560,700,760,761,784]){
+     await metrics.send('Emulation.setDeviceMetricsOverride',{width,height:680,deviceScaleFactor:1,mobile:false});
+     await show({locale:'en',paceWindows:{codex:'spark7',claude:'seven_day_scoped'}});
+     await page.waitForTimeout(400);
+     const key='quota-'+total+'-'+width;
+     assert.deepEqual(await board.evaluate(n=>{
+       const bad=[];
+       if(n.scrollHeight>n.clientHeight)bad.push('scroll');
+       for(const el of n.querySelectorAll('.window>span,.window b,.actions button')){
+         const box=el.getBoundingClientRect(),row=el.closest('.service').getBoundingClientRect();
+         if(el.scrollWidth>el.clientWidth||box.top<row.top-.5||box.bottom>row.bottom+.5)bad.push(el.textContent);
+       }
+       return bad;
+     }),[],key);
+     assert.match(await board.innerText(),/Spark · Secondary window/);
+     assert.match(await board.innerText(),/Model-specific · Weekly/);
+     if(total===5||total===8)await page.screenshot({path:path.join(dir,key+'.png')});
+   }
+   await metrics.send('Emulation.clearDeviceMetricsOverride');await metrics.detach();
+   await app.evaluate(()=>{global.testProviders=undefined;});
+   await show({locale:'zh-TW',paceWindows:{codex:'',claude:'seven_day'}});
  }
  // Added accounts of every service can be moved, and keep their place after a restart.
  assert.deepEqual(await page.evaluate(async order=>{await window.quota.settings({order});return (await window.quota.getState()).settings.order;},[...added,'claude','codex','gemini']),[...added,'claude','codex','gemini']);
@@ -299,10 +374,20 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    assert.equal(room[0],width);assert.ok(room.slice(1).every(v=>v>=-.5),'narrow '+room);
  }
  await cdp.send('Emulation.clearDeviceMetricsOverride');await push({liveCoverage:false});await show({locale:'en'});await page.waitForTimeout(400);
+ // Re-enter while the width transition is still running, before the ordinary settled cycles.
+ await expand();await page.waitForTimeout(450);
+ await page.locator('#notch .fold').click();
+ await page.waitForSelector('#notch.away',{state:'attached'});
+ await move(390,4);
+ await page.waitForFunction(()=>!document.getElementById('notch').classList.contains('away'));
+ assert.ok(await page.evaluate(()=>document.getElementById('notch').getAnimations().some(a=>a.transitionProperty==='width')));
+ await page.evaluate(()=>document.querySelector('#notch .peek').click());
+ assert.equal(await wide(),1);assert.equal(await board.isVisible(),true);
  for(let i=0;i<30;i++){
-   await move(2,312);await page.waitForSelector('#notch.away',{state:'attached',timeout:1000});
+   await page.mouse.move(2,312);await page.waitForFunction(()=>document.getElementById('notch').classList.contains('away'),null,{timeout:1000});
    assert.equal(await wide(),0);
-   await move(390,10);await page.waitForSelector('#notch:not(.away)',{timeout:1000});
+   await page.waitForFunction(()=>!document.querySelector('#notch').getAnimations().length);
+   await page.mouse.move(390,10);await page.waitForFunction(()=>!document.getElementById('notch').classList.contains('away'),null,{timeout:1000});
    assert.equal(await wide(),0);
    await page.evaluate(()=>document.querySelector('#notch .peek').click());assert.equal(await wide(),1);
    assert.equal(await board.isVisible(),true); // Always opens on the quota page.

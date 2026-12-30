@@ -17,6 +17,26 @@ test('translation handles all supported time patterns and safe diagnostic summar
   assert.equal(translate('', 'en'),'');
 });
 
+test('quota periods preserve model names and never become diagnostic messages',()=>{
+  const periods=[
+    ['45 分鐘','45 minutes','45分','45분'],['1 小時','1 hour','1時間','1시간'],
+    ['5 小時','5 hours','5時間','5시간'],['7 天','7 days','7日','7일'],['1.5 天','1.5 days','1.5日','1.5일'],
+    ['主要窗口','Primary window','主な利用枠','기본 한도'],['次要窗口','Secondary window','副利用枠','보조 한도'],
+    ['每週','Weekly','毎週','주간']
+  ];
+  for(const [i,locale] of ['zh-TW','en','ja','ko'].entries())for(const row of periods)
+    for(const prefix of ['','GPT-5.3-Codex-Spark · ','Fable · Code · '])
+      assert.equal(translate(prefix+row[0],locale),prefix+row[i]);
+  assert.equal(translate('未知授權碼錯誤','en'),'Complete authorization using the browser code.');
+  assert.equal(translate('未知錯誤','en'),'Quota service unavailable. Check the connection or retry later.');
+});
+
+test('unnamed Claude weekly quotas translate the fallback model name',()=>{
+  const label='模型專屬 · 每週';
+  assert.deepEqual(['zh-TW','en','ja','ko'].map(locale=>translate(label,locale)),
+    [label,'Model-specific · Weekly','モデル別 · 毎週','모델별 · 주간']);
+});
+
 test('DOM localization restores originals across languages and translates accessibility attributes',()=>{
   const {localizeDocument}=require('../src/ui/i18n');
   const text={nodeValue:' 剩餘 ',parentElement:{closest:()=>false}};

@@ -13,8 +13,6 @@
 
 <p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.33.0/Quota.Pebble.1.33.0.Windows.x64.exe">Download for Windows x64 · v1.33.0</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
-<p align="center"><a href="#remote-tasks"><img src="docs/remote/remote-badge.svg" width="202" height="38" alt="Windows remote task monitoring for Claude Code, Codex, and Antigravity"></a></p>
-
 <p align="center"><img src="docs/readme-notch/quota-en.png" alt="Top notch showing the remaining quota of six Claude, Codex and Antigravity accounts" width="784"><br><sub>Windows app screenshot · demo data</sub></p>
 
 ## What you can do
@@ -26,7 +24,7 @@
 
 ### Windows top notch
 
-In Windows v1.33.0, turn on **Settings → Top notch**. The notch hides behind a thin light at the top center of the screen. Rest the pointer there to show the time and the remaining quota of each service. Hover for the account name and quota. Several accounts of one service rotate in sync with the compact island. Click to expand it. The expanded notch holds everything: quotas, trends and pacing, accounts, tasks, messages, weather and settings. Fold it back with the button on the right, or move the pointer away. A new message slides down for eight seconds; click it for the latest messages. With several monitors, choose one under **Show notch on**. The floating island remains the default.
+In Windows v1.33.0, turn on **Settings → Top notch**. The notch hides behind a thin light at the top center of the screen. Rest the pointer there to show the time and the remaining quota of each service. Hover for the account name and quota. Several accounts of one service rotate in sync with the compact island. Click to open the quota overview. The expanded notch holds everything: quotas, trends and pacing, accounts, tasks, messages, weather and settings. Fold it back with the button on the right, or move the pointer away. A new message slides down for eight seconds; click it for the latest messages. With several monitors, choose one under **Show notch on**. The floating island remains the default.
 
 Weather requests send the selected city's coordinates to Open-Meteo. Searching for a city, or showing it in another language, sends its name or place ID. The app does not request your device location.
 
@@ -45,13 +43,6 @@ Add several Claude, Codex and Antigravity accounts, up to 20 in total. Their quo
 3. The quota appears under **Quota**. You can rename, sign out or remove an account without affecting the others.
 
 The official `codex` and `agy` commands keep each added Codex and Antigravity sign-in in its own folder inside Pebble's data folder. Your existing sign-in is neither read nor changed. These sign-in files have no extra encryption, so do not share that folder. Antigravity needs `agy` 1.5.22 or newer.
-
-<details>
-<summary>Watch the introduction</summary>
-
-<img src="docs/videos/intro-01-en.gif" alt="English promotional animation" width="640">
-
-</details>
 
 ## Get started
 
@@ -76,17 +67,15 @@ Remote task monitoring has been verified on Windows. The source computer must be
 [Local monitoring](docs/design/task-monitor/LOCAL-SESSIONS.zh-TW.md) · [Claude Remote Control](docs/claude-remote-tasks.md) · [Codex remote relay](docs/windows-remote-controller-research.md) · [Antigravity remote relay](docs/antigravity-remote-research.md)
 
 <details>
-<summary>Screenshots and demo animations</summary>
+<summary>More screenshots</summary>
 
-Windows screenshots show demo data. The GIFs are AI-generated promotional animations.
+Windows screenshots show demo data.
 
 | Quota | Pacing |
 | --- | --- |
 | <img src="docs/readme-notch/quota-en.png" width="400" alt="Quota panel"> | <img src="docs/readme-notch/pacing-en.png" width="400" alt="Pacing view"> |
 
-[Accounts](docs/readme-notch/accounts-en.png) · [Companions](docs/readme-v1.16.10/settings-pets-en.png) · [Remote task illustration](docs/remote/remote-overview-en.svg) · [More demos](docs/videos/README.md) · [Visual provenance](docs/readme-notch/PROVENANCE.md)
-
-<img src="docs/videos/intro-02-zh-TW.gif" alt="Pacing and desktop companions promotional animation with Traditional Chinese captions" width="640">
+[Accounts](docs/readme-notch/accounts-en.png) · [Remote task illustration](docs/remote/remote-overview-en.svg) · [Visual provenance](docs/readme-notch/PROVENANCE.md)
 
 </details>
 
