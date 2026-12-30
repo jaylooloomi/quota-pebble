@@ -168,7 +168,7 @@
 #notch.single .card:not(.alone),#notch.single #add-account-area {display:none}
 #notch .card.alone {grid-column:1/-1}
 #notch .card.trend-expanded,#notch .card.pace-expanded {grid-template-rows:auto auto}
-#notch .card:is(.trend-expanded,.pace-expanded) {padding-bottom:22px}
+#notch .card:is(.trend-expanded,.pace-expanded) {padding-bottom:20px}
 #notch .card.trend-expanded>:is(.trend-link,.quota-details-link),#notch .card.trend-expanded .pace-link,#notch .card.pace-expanded .pace-link {display:none}
 #notch .card.pace-expanded>:is(.trend-link,.quota-details-link) {display:none}
 #notch #pace-details:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:24px;align-content:start}
@@ -195,12 +195,12 @@
   #notch .windows {column-gap:8px}
   #notch .actions {flex-direction:column;align-items:center}
   #notch .window small {font-size:9.5px;line-height:13px}
-  #notch .window small span:nth-child(2) {display:none}
   #notch :is(.cards,#feed-sources) {grid-template-columns:minmax(0,1fr)}
   #notch #pace-details:not([hidden]) {display:block}
   #notch .settings {columns:1}
 }
 @media(max-width:760px){
+  #notch .window small span:nth-child(2) {display:none}
   #notch .quota-board.tight {grid-auto-rows:minmax(48px,1fr)}
   #notch .window {row-gap:0;column-gap:5px;line-height:15px}
   #notch .window:not(.pace)>span {grid-column:1/-1;font-size:11px;white-space:normal;line-height:15px;text-wrap:balance}
