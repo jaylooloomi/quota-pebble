@@ -2,7 +2,34 @@ const { _electron: electron } = require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-notch-'));
- const launch=()=>electron.launch({args:['.','--demo','--test-mode','--test-notch'],env:{...process.env,QUOTA_TEST_DATA:dir}});
+ const evidence=path.join('test-results','notch-diagnostics');
+ fs.mkdirSync(evidence,{recursive:true});
+ const log=path.join(evidence,Date.now()+'-'+process.pid+'.jsonl'),started=Date.now();
+ let peakCpu=0,previous=os.cpus(),recent=[];
+ const record=(event,extra={})=>fs.appendFileSync(log,JSON.stringify({event,elapsedMs:Date.now()-started,peakCpu,recent,...extra})+'\n');
+ const sampling=setInterval(()=>{
+   const current=os.cpus();let total=0,idle=0;
+   current.forEach(({times},i)=>{
+     const before=previous[i]?.times;if(!before)return;
+     for(const key of Object.keys(times))total+=times[key]-before[key];
+     idle+=times.idle-before.idle;
+   });
+   previous=current;
+   const cpu=total>0?Math.round(100*(1-idle/total)):null;
+   peakCpu=Math.max(peakCpu,cpu||0);
+   recent.push({cpu,freeMiB:Math.round(os.freemem()/1048576)});recent=recent.slice(-5);
+ },1000);
+ sampling.unref();
+ record('start');
+ const launch=async()=>{
+   const instance=await electron.launch({args:['.','--demo','--test-mode','--test-notch'],env:{...process.env,QUOTA_TEST_DATA:dir}});
+   await instance.evaluate(({app})=>{
+     global.notchFailures=[];
+     app.on('render-process-gone',(_event,_contents,{reason,exitCode})=>global.notchFailures.push({reason,exitCode}));
+     app.on('child-process-gone',(_event,{type,reason,exitCode})=>global.notchFailures.push({type,reason,exitCode}));
+   });
+   return instance;
+ };
  let app=await launch();
  const ready=async()=>{
    // Clicks before the first render are lost, and a real pointer over the window would collapse the panel.
@@ -12,6 +39,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  let page;
  try{
  page=await app.firstWindow();const errors=[];
+ page.on('crash',()=>record('renderer-crash'));
  page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
  await ready();
  await app.evaluate(({ipcMain})=>{
@@ -30,7 +58,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.evaluate(()=>window.quota.settings({locale:'en'}));
  await page.waitForSelector('#notch');await page.waitForTimeout(450);
  const shot=async name=>{const image=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(dir,name+'.png'),Buffer.from(image,'base64'));};
- console.log(dir);
+ record('ready');
  // The compact notch is only as wide as its content: no empty middle, equal ends.
  const snug=()=>page.evaluate(()=>{const n=document.getElementById('notch').getBoundingClientRect(),p=document.querySelector('#notch .peek').getBoundingClientRect(),kids=[...document.querySelector('#notch .peek').children].filter(x=>x.getClientRects().length).map(x=>x.getBoundingClientRect());
    return [Math.abs(n.width-p.width-52)<=2,kids.every((r,i)=>!i||r.left-kids[i-1].right<=16)];});
@@ -562,6 +590,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.close();
  app=await launch();
  page=await app.firstWindow();
+ page.on('crash',()=>record('renderer-crash'));
  page.setDefaultTimeout(5000);
  page.on('pageerror',e=>errors.push(e.message));
  await ready();await page.waitForSelector('#notch');
@@ -577,5 +606,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.click('#notch-mode');await page.waitForSelector('#toggle');
  assert.equal((await page.evaluate(()=>window.quota.getState())).settings.notch,false);
  assert.deepEqual(errors,[]);console.log('Notch checks passed');
- }finally{await app.close();}
-})().catch(e=>{console.error(e);process.exitCode=1});
+ record('pass');
+ }catch(error){
+   const line=Number(error.stack?.match(/notch-test\.cjs:(\d+)/)?.[1]||0);
+   const failures=await app.evaluate(()=>global.notchFailures).catch(()=>[]);
+   record('failure',{line,failures,kind:error.name});
+   throw new Error('Notch '+error.name+' at line '+line);
+ }finally{clearInterval(sampling);await app.close();}
+})().catch(e=>{console.error(/^Notch \w+ at line \d+$/.test(e.message)?e.message:'Notch test failed');process.exitCode=1});
