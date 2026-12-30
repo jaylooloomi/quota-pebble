@@ -392,13 +392,15 @@ function renderPaceDetails(){
 function renderQuotaDetails(){
   const container=$('quota-groups');container.replaceChildren();
   const groups=new Map();
-  const claude=baseId(quotaDetailsProvider)==='claude';
-  $('quota-details').querySelector('.quota-details-heading h2').textContent=claude?'Claude 模型配額':'Antigravity 配額';
+  const provider=baseId(quotaDetailsProvider),claude=provider==='claude',codex=provider==='codex';
+  $('quota-details').querySelector('.quota-details-heading h2').textContent=codex?'Codex · 所有配額':claude?'Claude 模型配額':'Antigravity 配額';
   const modelTitle=$('quota-details').querySelector('.quota-details-heading h2');
   if(isExtra(quotaDetailsProvider)){modelTitle.textContent=`${names[quotaDetailsProvider]} · ${paceText('Claude 模型配額')}`;modelTitle.setAttribute('data-localized-text','');}else modelTitle.removeAttribute('data-localized-text');
+  document.querySelector('.quota-details-note').hidden=codex;
   document.querySelector('.quota-details-note').textContent=claude?'模型專屬限制可能與所有模型限制同時適用，兩者不能相加。':'以下都是 Antigravity 內的配額，不是獨立 Claude Code／Codex 訂閱額度。';
   for(const window of presentation.afterReset(state.providers[quotaDetailsProvider].reading?.windows??[])){
-    const group=claude?(window.id==='five_hour'?null:'每週配額'):window.group;
+    const group=codex?(window.label.split(' · ').slice(0,-1).join(' · ')||'Codex'):
+      claude?(window.id==='five_hour'?null:'每週配額'):window.group;
     if(!group)continue;if(!groups.has(group))groups.set(group,[]);groups.get(group).push(window);
   }
   for(const [name,windows] of groups){

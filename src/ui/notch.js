@@ -263,7 +263,7 @@
        const more=node(row,'button',translate('配速詳情 ›'));more.className='link';more.onclick=()=>cardNodes[item.id].querySelector('.pace-link').click();
      }else item.windows.forEach(w=>{
        const row=node(area,'div','');row.className='window '+w.tone;row.title=w.label+' · '+w.value+'\n'+w.reset;
-       node(row,'span',w.label);node(row,'b',w.value);
+       node(row,'span',w.label.replace(/^GPT-[\d.]+-Codex-Spark · /i,'Spark · '));node(row,'b',w.value);
        const track=node(row,'div','');track.className='meter';node(track,'i','').style.width=w.value;
        const reset=node(row,'small','');node(reset,'span',w.at?w.left:w.reset);if(w.at)node(reset,'span',w.at);
      });
