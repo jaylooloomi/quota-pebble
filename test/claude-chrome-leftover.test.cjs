@@ -242,3 +242,23 @@ test('a missing owner at cleanup time only skips that row and survives restart',
   assert.ok(fs.existsSync(path.join(root,partitions[0])));assert.equal(fs.existsSync(path.join(root,partitions[1])),false);
   assert.ok(new ClaudeWebSession(root).cleanupWarning);
 });
+
+for(const link of ['plain','junction','dir'])test('explicit logout survives three restarts through '+link,async t=>{
+  const {Providers}=require('../dist/providers'),root=folder(),actual=path.join(root,'data'),alias=path.join(root,'alias');
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(actual,'web','primary'),{recursive:true});
+  if(link!=='plain'){
+    try{fs.symlinkSync(actual,alias,link);}catch(e){if(link==='dir'&&e.code==='EPERM')return t.skip('directory symlink privilege unavailable');throw e;}
+  }
+  const file=path.join(actual,'web','primary','web-quota.json');
+  fs.writeFileSync(file,'null');
+  let calls=0;
+  for(let n=0;n<3;n++){
+    const web=new ClaudeWebSession(path.join(link==='plain'?actual:alias,'web','primary'));
+    const service=new Providers({close(){}},()=> 'code_assist',undefined,web,{read:async()=>{calls++;return {identityKey:'fixture'};}});
+    assert.ok(web.signedOut);
+    await assert.rejects(service.read('claude'),{code:'auth'});
+    if(link!=='plain'){assert.ok(web.blocked);await assert.rejects(web.logout());}
+    assert.equal(calls,0);assert.equal(fs.readFileSync(file,'utf8'),'null');
+  }
+});
