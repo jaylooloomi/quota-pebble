@@ -26,7 +26,7 @@
 
 ### Windows top notch
 
-In Windows v1.33.0, turn on **Settings → Top notch**. The notch hides behind a thin light at the top center of the screen. Rest the pointer there to show the time and the remaining quota of each service. Hover for the account name and quota. Claude accounts rotate in sync with the compact island. Click to open the quota overview. The expanded notch holds everything: quotas, trends and pacing, accounts, tasks, messages, weather and settings. Fold it back with the button on the right, or move the pointer away. With several monitors, choose one under **Show notch on**. The floating island remains the default.
+In Windows v1.33.0, turn on **Settings → Top notch**. The notch hides behind a thin light at the top center of the screen. Rest the pointer there to show the time and the remaining quota of each service. Hover for the account name and quota. Claude accounts rotate in sync with the compact island. Click to open the quota overview. The expanded notch holds everything: quotas, trends and pacing, accounts, tasks, messages, weather and settings. Fold it back with the button on the right, or move the pointer away. A new message slides down for eight seconds; click it for the latest messages. With several monitors, choose one under **Show notch on**. The floating island remains the default.
 
 Weather requests send the selected city's coordinates to Open-Meteo. Searching for a city, or showing it in another language, sends its name or place ID. The app does not request your device location.
 

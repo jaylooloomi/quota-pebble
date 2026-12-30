@@ -38,6 +38,13 @@
 #notch .quota img {width:15px;height:15px}
 #notch .quota b {color:#dbe5ff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 #notch .quota.dim {opacity:.42}
+/* A new message takes the place of the time and the quotas. */
+#notch .news,#notch.telling .peek :is(time,.tasks,.quotas) {display:none}
+#notch.telling .news {display:flex;align-items:center;gap:10px;min-width:0;padding-right:6px;white-space:nowrap}
+#notch .news .from {flex:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;padding:2px 9px;border-radius:10px;font-size:10.5px;color:#cfe6ff;background:#97ccff1f}
+#notch .news b {min-width:0;max-width:400px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;font-weight:600;color:#f6f8fc}
+#notch .news .count {flex:none;font-size:11px;color:#97a2b6}
+#notch .news .count:empty {display:none}
 #notch.wide .peek {opacity:0;pointer-events:none}
 #notch .forecast {position:absolute;inset:0 25px auto;max-height:calc(100vh - 32px);display:flex;flex-direction:column;opacity:0;pointer-events:none;transition:opacity .1s;overflow:hidden}
 #notch.wide .forecast {opacity:1;pointer-events:auto;transition:opacity .16s .15s}
@@ -175,6 +182,15 @@
 #notch #pace-details>* {grid-column:1}
 #notch #pace-details>.quota-details-heading {grid-column:1/-1}
 #notch #pace-details>#pace-summary {grid-area:2/2/6/3;align-self:start}
+#notch #feed-recent {margin-bottom:14px}
+#notch #feed-recent h3 {margin:2px 0 8px;font-size:13px}
+#notch #feed-recent p {margin:0;padding:9px 12px;color:#97a2b6}
+#notch .feed-article {display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;height:28px;padding:0 10px;border:0;background:none;color:#dfe5ef;font:inherit;font-size:12px;text-align:left;cursor:pointer}
+#notch .feed-article:hover:not(:disabled) {background:#1f2530;text-decoration:none}
+#notch .feed-article:disabled {cursor:default}
+#notch .feed-article>* {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#notch .feed-article b {font-weight:500}
+#notch .feed-article :is(span,time) {font-size:10.5px;color:#97a2b6}
 #notch #feed-sources {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #notch .feed-source {margin:0}
 #notch .settings {columns:2;column-gap:26px;margin:0;padding:14px 18px}

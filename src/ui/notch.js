@@ -6,7 +6,7 @@
  root.id='notch';root.hidden=true;
  root.innerHTML=`
  <svg class="rim" width="100%" height="100%"><path/></svg>
- <button class="peek" data-localized-text><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="tasks"></span><span class="quotas"></span></button>
+ <button class="peek" data-localized-text><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="tasks"></span><span class="quotas"></span><span class="news" aria-live="polite"><span class="from"></span><b></b><span class="count"></span></span></button>
  <section class="forecast">
  <nav data-localized-text><div class="pages" role="tablist">${['quota','accounts','tasks','messages','weather'].map(name=>`<button data-page="${name}" role="tab" id="notch-tab-${name}" aria-controls="${name==='quota'?'notch-quota':name==='weather'?'notch-weather':'island'}"></button>`).join('')}</div>
  <span class="tasks"></span>
@@ -51,7 +51,7 @@
    displaySelect.value=data.chosen;
  }
  displaySelect.onchange=()=>api.settings({notchDisplay:displaySelect.value});
- let locale,t,active=false,open=false,shown=false,near=false,hit,timer,last=0,seq=0;
+ let locale,t,active=false,open=false,shown=false,near=false,note,noteTimer,hit,timer,last=0,seq=0;
  const cities=[['Taipei',25.04,121.56,'台北','台北','타이베이'],['Tokyo',35.68,139.69,'東京','東京','도쿄'],['Paris',48.86,2.35,'巴黎','パリ','파리'],['New York',40.71,-74,'紐約','ニューヨーク','뉴욕']]
    .map(([name,latitude,longitude,zh,ja,ko])=>({name,latitude,longitude,names:{en:name,'zh-TW':zh,ja,ko}}));
  const cityName=c=>c.names?.[locale]??c.name;
@@ -318,7 +318,7 @@
  function change(value){
    clearTimeout(timer);
    if(open===value)return;
-   open=value;q('.peek').inert=open||!shown;root.classList.toggle('wide',open);sheet.inert=!open;wakeCat();
+   open=value;if(open&&note)endNote(true);q('.peek').inert=open||!shown;root.classList.toggle('wide',open);sheet.inert=!open;wakeCat();
    if(!open){form.hidden=true;if(root.contains(document.activeElement))document.activeElement.blur();}
    fit();
  }
@@ -339,6 +339,7 @@
  function pointer(inside){
    if(!active||inside===near)return;
    near=inside;clearTimeout(timer);take();
+   if(note)near?pauseNote():runNote();
    if(!near)leave();
    else if(!shown)timer=setTimeout(()=>present(true),90); // Ignore a pointer that only passes through.
  }
@@ -351,7 +352,30 @@
    if(value&&!shown)catLife.next(); // Each look shows a different action.
    shown=value;wakeCat();root.classList.toggle('away',!shown);q('.peek').inert=open||!shown;take();
  }
- function rest(){ask(false);present(false);}
+ function rest(){ask(false);if(!note){present(false);setTimeout(()=>{if(state)news(state);},500);}}
+ // New messages slide down with the cat for eight seconds, several at once as one, and wait while the pointer rests on them.
+ function runNote(){note.since=Date.now();clearTimeout(noteTimer);noteTimer=setTimeout(()=>endNote(true),note.left);}
+ function pauseNote(){clearTimeout(noteTimer);note.left=Math.max(1500,note.left-(Date.now()-note.since));}
+ function endNote(seen){
+   const ids=note.ids;note=undefined;clearTimeout(noteTimer);
+   if(!open&&!near)present(false);
+   setTimeout(()=>{if(!note)root.classList.remove('telling');},near?0:300); // Keep the text while it slides out.
+   if(seen)api.petMessagesSeen(ids);
+ }
+ function news(state){
+   const all=state.petMessages?.items??[];
+   if(note){if(!active||state.notchCovered||!all.some(m=>note.ids.includes(m.id)))endNote(false);return;}
+   if(!active||!all.length)return;
+   // Whoever reads the message page has seen them.
+   if(open){const read=all.filter(m=>m.sourceId).map(m=>m.id);if(page==='messages'&&read.length)api.petMessagesSeen(read);return;}
+   // The preview was asked for; anything else waits for the pointer, for tasks that need the user and for full screen.
+   const asked=all.some(m=>!m.sourceId),busy=near||state.tasks?.liveCoverage&&state.tasks.counts?.waiting>0;
+   if(state.paused||state.notchCovered||document.hidden||busy&&!asked)return;
+   const message=all.at(-1),box=q('.news');
+   box.children[0].textContent=message.source.replace(/^www\./,'');box.children[1].textContent=box.title=message.title;box.children[2].textContent=all.length>1?'+'+(all.length-1):'';
+   note={ids:all.map(m=>m.id),left:8000};near=false;clearTimeout(timer);
+   root.classList.add('telling');present(true);runNote();
+ }
  function track(x,y){
    if(!active)return;
    const center=innerWidth/2;
@@ -363,6 +387,7 @@
  document.documentElement.addEventListener('mouseleave',()=>pointer(false));
  sheet.inert=true;
  q('.peek').onclick=()=>{
+   if(note){setPage('messages');ask(true);return;}
    // A sign-in that waits for the user comes back as it was.
    if(activeDetail&&state.auth[activeDetail]?.pending){weather=settingsOpen=false;render(state);}else setPage('quota');
    ask(true);
@@ -390,6 +415,7 @@
      for(const [id,card] of Object.entries(cardNodes)){delete quotaCardHeights[id];card.style.minHeight='';card.style.removeProperty('--trend-base');card.classList.remove('trend-expanded');}
      pressing=false;active=show;root.hidden=!active;document.body.classList.toggle('notched',active);
      if(active)q('.host').append(island);else home.prepend(island);
+     if(note)endNote(false);
      clearTimeout(timer);near=false;hit=wanted=undefined;weather=false;change(false);present(active);
      if(active){draw();timer=setTimeout(rest,2000);} // Show where it lives, then get out of the way.
    }
@@ -399,7 +425,7 @@
      if(state.expanded===wanted)wanted=undefined;
      // Opened or closed from elsewhere, such as the tray, a task bubble or a sign-in.
      if(wanted===undefined&&state.expanded!==open){change(state.expanded);if(open)present(true);else if(!near)timer=setTimeout(rest,320);}
-     layout();
+     layout();news(state);
    }
  }};
 })();

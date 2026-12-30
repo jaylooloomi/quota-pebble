@@ -95,3 +95,31 @@ test('default feed migration adds GitHub Blog once and respects existing sources
  write(Array.from({length:8},(_,i)=>({url:'https://example.com/feed-'+i,enabled:true})));
  assert.equal(load().snapshot().sources.some(s=>s.url===github),false);
 });
+
+test('recent articles are listed with a safe link, newest first, also before anything is new',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-feed-')),at=Date.now();let now=at;
+  const item=(id,title,link,age)=>`<item><guid>${id}</guid><title>${title}</title><link>${link}</link><pubDate>${new Date(at-age).toUTCString()}</pubDate></item>`;
+  let items=item('a','Older','https://example.com/a',9e6)+item('b','Newer','https://example.com/b',6e6)+item('c','Unsafe','javascript:alert(1)',12e6);
+  const feed=new PetMessages(path.join(dir,'feed.json'),()=>{},async()=>'<rss version="2.0"><channel>'+items+'</channel></rss>',()=>now,true,{translate:async titles=>titles.map(x=>x+'!')});
+  t.after(()=>{feed.close();fs.rmSync(dir,{recursive:true,force:true});});
+  await feed.tick();
+  let recent=feed.snapshot().recent;
+  assert.deepEqual(recent.map(m=>[m.title,m.linked]),[['Newer',true],['Older',true],['Unsafe',false]]);
+  assert.equal(feed.link(recent[0].id),'https://example.com/b');assert.equal(feed.link(recent[2].id),undefined);assert.equal(feed.link('nope'),undefined);
+  items=item('d','Breaking','https://example.com/d',1e5)+items;now+=900001;await feed.tick();
+  recent=feed.snapshot().recent;assert.deepEqual(recent.map(m=>m.title),['Breaking!','Newer','Older','Unsafe']);
+  assert.equal(recent[0].id,feed.snapshot().items[0].id);
+  now+=900001;await feed.tick();assert.equal(feed.snapshot().recent[0].title,'Breaking!','a translated title stays');
+  feed.configure('remove',feed.snapshot().sources[0].id);assert.deepEqual(feed.snapshot().recent,[]);
+});
+test('Atom entries use their web page link',()=>{
+  const [entry]=parseFeed('<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>1</id><title>A</title><link rel="edit" href="https://example.com/edit"/><link rel="alternate" href="https://example.com/page"/></entry></feed>');
+  assert.equal(entry.link,'https://example.com/page');
+});
+test('messages shown together are cleared together, and an unknown id changes nothing',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-feed-'));let changes=0;const feed=new PetMessages(path.join(dir,'feed.json'),()=>changes++,async()=>'',Date.now,false);
+  t.after(()=>{feed.close();fs.rmSync(dir,{recursive:true,force:true});});
+  feed.preview();feed.preview();feed.preview();const ids=feed.snapshot().items.map(m=>m.id),before=changes;
+  feed.seen(ids.slice(0,2));assert.deepEqual(feed.snapshot().items.map(m=>m.id),ids.slice(2));assert.equal(changes,before+1);
+  feed.seen(ids.slice(0,2));feed.seen('x');assert.equal(changes,before+1);
+});
