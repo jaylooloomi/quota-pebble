@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 contextBridge.exposeInMainWorld('quota', {
   petFeedConfigure:(action:string,value:unknown)=>ipcRenderer.invoke('pet-feed-configure',action,value),
   petMessagePreview:()=>ipcRenderer.invoke('pet-message-preview'),
+  petMessagesSeen:(ids:string[])=>ipcRenderer.invoke('pet-messages-seen',ids),
+  feedOpen:(id:string)=>ipcRenderer.invoke('feed-open',id),
   petMessagePresent:(id:string|null,anchor:number)=>ipcRenderer.invoke('pet-message-present',id,anchor),
   taskBubbleAnchor:(x:number|Record<string,number>)=>ipcRenderer.invoke('task-bubble-anchor',x),
   onTaskFocus:(fn:(id:string)=>void)=>ipcRenderer.on('task-focus',(_event,id)=>fn(id)),
