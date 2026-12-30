@@ -141,7 +141,7 @@ const {parseAntigravitySummary}=require('../dist/antigravity');
       const modern=structuredClone(baseline);
       modern.providers.codex.reading.plan='prolite';
       modern.providers.claude.reading=parseClaude({limits:[
-        {kind:'session',group:'session',percent:12,is_active:false,resets_at:'2026-11-01T00:00:00Z'},
+        {kind:'session',group:'session',percent:12,is_active:false,resets_at:'2096-11-01T00:00:00Z'},
         {kind:'weekly_all',group:'weekly',percent:15,is_active:false,resets_at:'2096-11-04T13:59:59Z'},
         {kind:'weekly_scoped',group:'weekly',percent:20,is_active:true,scope:{model:{display_name:'Fable'}},resets_at:'2096-11-04T13:59:59Z'}]},'team');
       modern.settings.remaining=true;
