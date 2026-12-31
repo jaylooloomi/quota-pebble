@@ -83,7 +83,7 @@ export class Providers {
   async claudeExpired(){return !!this.own?.directory&&!!await this.claudeCode.expired?.();}
   /** Claude Code renews a login some minutes early. Only a click may cause that, so an automatic Hello waits. */
   async helloWouldRenew(){return !!await this.claudeCode.expired?.(10*60_000);}
-  async hello(cwd:string){const dir=this.claudeHome||process.env.CLAUDE_CONFIG_DIR||path.join(homedir(),'.claude');return sendClaudeHello(this.claudeCommand(),dir,cwd,child=>{this.helloChild=child;},this.own&&this.claudeCode.signedIn&&(()=>this.claudeCode.signedIn!()));}
+  async hello(cwd:string){const dir=this.claudeHome||process.env.CLAUDE_CONFIG_DIR||path.join(homedir(),'.claude');return sendClaudeHello(this.claudeCommand(),dir,cwd,child=>{this.helloChild=child;},this.claudeCode.signedIn&&(()=>this.claudeCode.signedIn!()));}
   async read(id: ProviderId): Promise<Reading> {
     if (id === 'codex') return this.codexUsage.read();
     if (id === 'gemini') {

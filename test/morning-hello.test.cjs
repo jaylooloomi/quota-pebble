@@ -64,3 +64,12 @@ test('a login that is about to expire is not renewed by a Hello, and nothing is 
   until(60*60000);await tick();assert.deepEqual(f.sent,['claude']);
  }finally{f.close();}
 });
+test('an account that is signed in twice gets one Hello, from a login that can send it',async()=>{
+ const f=setup();try{
+  let blocked='claude';const a=new MorningHello(f.file,async id=>{f.sent.push(id);},()=>{},()=>f.now,async id=>id===blocked);
+  const twice=()=>['claude',accountId].map(id=>{const state=f.state();state.reading.accountKey='same';return {id,state};});
+  await a.tick(true,'',twice());assert.deepEqual(f.sent,[accountId]);
+  blocked='';await a.tick(true,'',twice());assert.deepEqual(f.sent,[accountId]);
+  f.now+=5*3600000;await a.tick(true,'',twice());assert.deepEqual(f.sent,[accountId,'claude']);
+ }finally{f.close();}
+});

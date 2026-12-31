@@ -14,6 +14,8 @@ export function taipeiClock(now:number){
 export class MorningHello {
   private records:Record<string,HelloResult>={};
   private busy=false;
+  // When each account last got a Hello, for one that is signed in twice.
+  private accounts=new Map<string,number>();
   constructor(private file:string,private send:(id:string)=>Promise<void>,private changed:()=>void,private now=Date.now,private wouldRenew:(id:string)=>Promise<boolean>=async()=>false){
     try{const saved=JSON.parse(readFileSync(file,'utf8'));for(const [id,r] of Object.entries(saved) as [string,any][]){
       if(!/^(claude|claude-account-[0-9a-f-]{36})$/.test(id)||!/^\d{4}-\d\d-\d\d$/.test(r?.day)||!['sending','sent','confirmed','active','error','uncertain'].includes(r.status)||!Number.isFinite(Date.parse(r.at)))continue;
@@ -46,10 +48,13 @@ export class MorningHello {
       if(existing&&Date.parse(existing.resetAt??'')>now)continue;
       if(existing&&existing.status!=='active'&&now-Date.parse(existing.at)<5*3600000)continue;
       if(state.reading.windows.some(w=>/seven_day|weekly/.test(w.id)&&w.usedPercent>=100))continue;
+      const account=state.reading.accountKey;
+      if(account&&now-(this.accounts.get(account)??-Infinity)<5*3600000)continue;
       if(await this.wouldRenew(id).catch(()=>true))continue;
       this.records[id]={day:clock.day,status:'sending',at:new Date(now).toISOString()};
       // Claim on disk BEFORE any request: restart/timeouts must never cause duplicates.
       if(!this.save()){this.records[id].status='error';this.records[id].code='storage';this.changed();continue;}
+      if(account)this.accounts.set(account,now);
       this.changed();
       try{await this.send(id);this.records[id].status='sent';}
       catch(e){this.records[id].status='error';this.records[id].code=e instanceof ProviderError?e.code:'network';}
