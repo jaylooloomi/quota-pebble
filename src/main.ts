@@ -432,7 +432,7 @@ else {
       const cwd=path.join(app.getPath('userData'),'hello-workspace');
       if(id==='claude')await providers.hello(cwd);else await accounts.hello(id,cwd);
       const timer=setTimeout(()=>{if(!quitting){if(id==='claude')void poller.refresh('claude',true);else void accounts.refreshAccount(id);}},5500);timer.unref();
-    },publish);
+    },publish,Date.now,id=>id==='claude'?providers.helloWouldRenew():accounts.helloWouldRenew(id));
     credentialWatch = new CredentialWatch({
       claude: [path.join(claudeCodePlaces().directory(), '.credentials.json'),claudeCodePlaces().config()],
       gemini: [path.join(app.getPath('userData'), 'gemini-session.bin'), path.join(homedir(), '.gemini', 'oauth_creds.json')],
