@@ -12,3 +12,14 @@ export function duplicateAccounts(providers:Record<string,ProviderState>,order:s
   }
   return copies;
 }
+/** The original shows the newest reading of all its logins, so a merged row is never behind. Its
+ * name, place and `identityKey` stay its own: warnings then count as one account. */
+export function withFreshest(providers:Record<string,ProviderState>,copies:Record<string,string>):Record<string,ProviderState>{
+  const merged={...providers};
+  for(const [copy,original] of Object.entries(copies)){
+    const from=merged[copy]!,to=merged[original]!;
+    if(from.status!=='ready'||to.status!=='ready'||!(Date.parse(from.updatedAt??'')>Date.parse(to.updatedAt??'')))continue;
+    merged[original]={...to,updatedAt:from.updatedAt,reading:{...from.reading!,plan:to.reading!.plan??from.reading!.plan,identityKey:to.reading!.identityKey}};
+  }
+  return merged;
+}
