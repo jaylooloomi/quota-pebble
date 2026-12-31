@@ -22,19 +22,36 @@ async function readSmall(file: string): Promise<string | null> {
 }
 export class CodexUsage {
   private rejected = { key: '', count: 0 };
-  constructor(private rpc: { call(method: string, params?: any): Promise<any> }, private home: () => string, private fetcher: typeof fetch = fetch) {}
+  private loaded?: string | null;
+  constructor(private rpc: { call(method: string, params?: any): Promise<any>; close?(): void; keepAlive?: boolean }, private home: () => string, private fetcher: typeof fetch = fetch) {}
   async read(): Promise<Reading> {
+    // The app-server keeps the login it started with. After a sign-in elsewhere to another
+    // workspace, start it again; otherwise the old quota would carry the new account's name.
+    const workspace = await this.workspace();
+    if (this.loaded !== undefined && this.loaded !== workspace && !this.rpc.keepAlive) this.rpc.close?.();
+    if (!this.rpc.keepAlive) this.loaded = workspace;
     try {
       const { account } = await this.rpc.call('account/read', { refreshToken: false }) ?? {};
       if (account?.type !== 'chatgpt') throw apiKeyError();
       const data = await this.rpc.call('account/rateLimits/read');
-      return { ...parseCodex(data, account.planType ?? null), identityKey: sha(String(account.id ?? account.email ?? 'codex-local')) };
+      return { ...parseCodex(data, account.planType ?? null), identityKey: sha(String(account.id ?? account.email ?? 'codex-local')), ...await this.accountKey(account.email, this.loaded) };
     } catch (error) {
       if (!(error instanceof ProviderError) || error.code !== 'network') throw error;
       const reading = await this.direct();
       if (!reading) throw error;
       return {...reading,via:'ChatGPT · Codex usage API'};
     }
+  }
+  // One person can have a personal and a team quota under one address, so the workspace counts too.
+  // `used` is the workspace the quota was asked for; no key when it changed meanwhile.
+  private async accountKey(email: unknown, used?: string | null): Promise<{ accountKey?: string }> {
+    return typeof email === 'string' && email && used && used === await this.workspace() ? { accountKey: sha(JSON.stringify([email.trim().toLowerCase(), used])) } : {};
+  }
+  private async workspace(): Promise<string | null> {
+    try {
+      const id = JSON.parse(await readSmall(path.join(this.home(), 'auth.json')) ?? '{}').tokens?.account_id;
+      return typeof id === 'string' && id ? id : null;
+    } catch { return null; }
   }
   private async direct(): Promise<Reading | null> {
     const token = await this.token().catch(() => null);
@@ -59,7 +76,7 @@ export class CodexUsage {
     };
     try {
       const reading = parseCodex({ rateLimits: { limitId: 'codex', primary: window(data.rate_limit?.primary_window), secondary: window(data.rate_limit?.secondary_window) } }, data.plan_type);
-      return token.email ? { ...reading, identityKey: sha(token.email) } : reading;
+      return token.email ? { ...reading, identityKey: sha(token.email), ...await this.accountKey(token.email, token.account) } : reading;
     } catch { return null; }
   }
   // Null when there is no login file, the token has expired, or the user's settings

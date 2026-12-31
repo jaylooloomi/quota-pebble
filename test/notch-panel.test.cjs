@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {pickWindows,resetText,resetTime,taskSummary}=require('../src/ui/notch-panel');
+const {pickWindows,groupLines,noShortLimit,text,resetText,resetTime,taskSummary}=require('../src/ui/notch-panel');
 const w=(id,usedPercent,more)=>({id,label:id,usedPercent,resetsAt:null,...more}),ids=list=>list.map(x=>x.id);
 test('the quota page shows the same windows as the panel card, two at most',()=>{
   assert.deepEqual(ids(pickWindows('claude',[w('five_hour',10),w('seven_day',20),w('seven_day_opus',90)])),['five_hour','seven_day']);
@@ -45,10 +45,25 @@ test('Codex defaults to main limits while retaining an explicitly selected Spark
   assert.deepEqual(pickWindows('codex',limits,paceWindow(limits)),limits.slice(0,2));
   assert.deepEqual(pickWindows('codex',limits,paceWindow(limits,'spark5')),[limits[0],limits[2]]);
 });
+test('Codex without a 5-hour limit says so instead of leaving a gap',()=>{
+  const week=w('codex-primary',70,{label:'7 天'}),short=w('codex-primary',10,{label:'5 小時'});
+  for(const id of ['codex','codex-account-2'])assert.equal(noShortLimit(id,[week]),true);
+  // Only a reported weekly limit on its own tells us that.
+  for(const list of [[],[short],[short,week],[week,w('spark',5,{label:'GPT-5-Codex-Spark · 5 小時',scoped:true})]])assert.equal(noShortLimit('codex',list),false);
+  assert.equal(noShortLimit('claude',[week]),false);
+  for(const locale of ['zh-TW','en','ja','ko'])assert.ok(text(locale).noLimit&&text(locale).noShortLimit);
+});
 test('Claude shows the selected model limit even when exhausted',()=>{
   for(const id of ['claude','claude-account-2'])for(const used of [5,100]){
     const limits=[w('five_hour',20),w('seven_day',40),w('seven_day_opus',used)];
     assert.deepEqual(ids(pickWindows(id,limits,limits[2])),['five_hour','seven_day_opus']);
     assert.deepEqual(ids(pickWindows(id,limits,limits[1])),['five_hour','seven_day']);
   }
+});
+test('Antigravity gets one line per quota, 5 hours before the week',()=>{
+  const g=(id,group,period)=>w(id,1,{group,label:group+' · '+period});
+  const week=g('a','Gemini Models','每週'),short=g('b','Gemini Models','5 小時'),other=g('c','Claude and GPT models','每週');
+  assert.deepEqual(groupLines([week,short,other]),[{group:'Gemini Models',week,short},{group:'Claude and GPT models',week:other}]);
+  assert.equal(groupLines([week,short,g('d','Gemini Models','每週')]),null);
+  assert.equal(groupLines([week,w('plain',1)]),null);assert.equal(groupLines([g('e','Gemini Models','Daily')]),null);assert.equal(groupLines([]),null);
 });

@@ -24,8 +24,8 @@ async function capture(locale){
     await app.evaluate(({BrowserWindow},ids)=>{
       const later=h=>new Date(Date.now()+h*3600000).toISOString(),w=(id,label,left,hours,group)=>({id,label,usedPercent:100-left,resetsAt:later(hours),...(group?{group}:{})});
       const claude=(five,week)=>[w('five_hour','5 小時',five,2.4),w('seven_day','每週',week,72)],codex=(five,week)=>[w('codex-primary','5 小時',five,3.5),w('codex-secondary','7 天',week,96)];
-      const agy=(week,five)=>[w('gemini-weekly','Gemini Models · 每週',week,80,'Gemini Models'),w('gemini-5h','Gemini Models · 5 小時',five,4,'Gemini Models')];
-      const plans={claude:'Max',codex:'Plus',gemini:null},all={claude:['claude',claude(64,57)],[ids[0]]:['claude',claude(91,34)],codex:['codex',codex(82,69)],[ids[1]]:['codex',codex(48,76)],gemini:['gemini',agy(25,100)],[ids[2]]:['gemini',agy(73,88)]};
+      const agy=(week,five,otherWeek,otherFive)=>[w('gemini-weekly','Gemini Models · 每週',week,80,'Gemini Models'),w('gemini-5h','Gemini Models · 5 小時',five,4,'Gemini Models'),{...w('3p-weekly','Claude and GPT models · 每週',otherWeek,60,'Claude and GPT models'),scoped:true},{...w('3p-5h','Claude and GPT models · 5 小時',otherFive,3,'Claude and GPT models'),scoped:true}];
+      const plans={claude:'Max',codex:'Plus',gemini:null},all={claude:['claude',claude(64,57)],[ids[0]]:['claude',claude(91,34)],codex:['codex',codex(82,69)],[ids[1]]:['codex',codex(48,76)],gemini:['gemini',agy(25,100,58,83)],[ids[2]]:['gemini',agy(73,88,41,96)]};
       const providers=Object.fromEntries(Object.entries(all).map(([id,[provider,windows]])=>[id,{provider,status:'ready',enabled:true,error:null,nextPollAt:0,updatedAt:new Date().toISOString(),reading:{provider,plan:plans[provider],source:'Screenshot fixture · demonstration data',windows}}]));
       const contents=BrowserWindow.getAllWindows()[0].webContents,send=contents.send.bind(contents);
       contents.send=(channel,value)=>send(channel,channel==='state'?{...value,providers,auth:{...value.auth,...global.shotAuth}}:value);

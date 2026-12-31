@@ -7,6 +7,8 @@ export interface QuotaWindow {
   scoped?: boolean;
 }
 export interface Reading {
+  /** Fingerprint of the account whose quota this is, equal for every login to it. Absent when unproven. */
+  accountKey?: string;
   identityKey?:string; provider: ProviderId; plan: string | null; windows: QuotaWindow[]; source: string;
   /** Shown instead of `source` when several routes give the same quota. */
   via?: string;

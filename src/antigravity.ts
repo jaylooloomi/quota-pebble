@@ -7,6 +7,7 @@ import path from 'node:path';
 import https from 'node:https';
 import http from 'node:http';
 import { cliEnvironment } from './cli';
+import { googleAccountKey } from './agy-usage';
 import { ProviderError, Reading, iso } from './model';
 const exec = promisify(execFile);
 interface Candidate { pid: number; token: string; ports: number[]; }
@@ -167,13 +168,13 @@ export class Antigravity {
           const identity=metadata?.userStatus?.email;
           if(fallbackIdentity&&(typeof identity!=='string'||identity.trim().toLowerCase()!==fallbackIdentity))continue;
           const plan=metadata?.userStatus?.planStatus?.planInfo?.planName;if(typeof plan==='string')reading.plan=plan;
-          this.acceptIdentity(identity);reading.identityKey=typeof identity==='string'?createHash('sha256').update(identity.trim().toLowerCase()).digest('hex'):'unverified-'+randomUUID();return reading;
+          this.acceptIdentity(identity);if(typeof identity==='string'&&identity.trim())reading.accountKey=googleAccountKey(identity);reading.identityKey=typeof identity==='string'?createHash('sha256').update(identity.trim().toLowerCase()).digest('hex'):'unverified-'+randomUUID();return reading;
         }catch(e){if(e instanceof ProviderError&&e.code==='auth'&&this.switching)throw e;/* Older local services may not implement grouped summaries. */}
       }
       try{const metadata=await this.status(candidate,port);this.noteSignedOut(metadata);const reading=parseAntigravity(metadata);if(!fallback){fallback=reading;const identity=metadata?.userStatus?.email;if(typeof identity==='string')fallbackIdentity=identity.trim().toLowerCase();}}
       catch(e){if(e instanceof ProviderError)error=e;}
     }
-    if(fallback){this.acceptIdentity(fallbackIdentity);fallback.identityKey=fallbackIdentity?createHash('sha256').update(fallbackIdentity).digest('hex'):'unverified-'+randomUUID();return fallback;}
+    if(fallback){this.acceptIdentity(fallbackIdentity);if(fallbackIdentity)fallback.accountKey=googleAccountKey(fallbackIdentity);fallback.identityKey=fallbackIdentity?createHash('sha256').update(fallbackIdentity).digest('hex'):'unverified-'+randomUUID();return fallback;}
     throw error??new ProviderError('network','Antigravity 配額服務尚未就緒，稍後會自動重試');
   }
   async connect(){

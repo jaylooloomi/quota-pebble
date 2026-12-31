@@ -2,6 +2,10 @@
 const kind=process.argv[2],args=process.argv.slice(3);
 const reply=(data,extra)=>console.log(JSON.stringify({conversation_id:'',status:'SUCCESS',num_turns:0,command:{name:'usage',data},...extra}));
 if(args[0]==='--version'){if(kind==='noversion')process.exit(3);console.log(kind==='old'?'1.5.21':'agy 1.6.4');process.exit(0);}
+if(args.join(' ')==='login --status'&&process.env.AGY_EMAIL){
+  const fs=require('fs'),mark=process.env.SWITCH_FILE,switched=mark&&fs.existsSync(mark);if(mark)fs.writeFileSync(mark,'');
+  console.log('Signed in as '+(switched?'new.':'')+process.env.AGY_EMAIL+' (Google OAuth).');process.exit(0);
+}
 if(args.join(' ')!=='usage --output-format json'||process.env.AGY_CLI_DISABLE_AUTO_UPDATE!=='true'){console.log('{"bad":"call"}');process.exit(9);}
 if(kind==='model'){require('fs').writeFileSync(require('path').join(process.env.CALLS_DIR,String(process.pid)),'');reply({groups:[]},{num_turns:1,conversation_id:'c'});}
 else if(kind==='limited'){require('fs').writeFileSync(require('path').join(process.env.CALLS_DIR,String(process.pid)),'');console.error('AGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}');process.exit(1);}

@@ -74,11 +74,12 @@
 #notch .trend svg {fill:none;stroke:currentColor;stroke-width:1.7;width:17px;height:17px}
 /* One row per service, sharing the height, so nothing ever needs to scroll. */
 #notch .quota-board {flex:0 1 auto;height:max(248px,var(--rows)*41px);display:grid;grid-auto-rows:minmax(40px,1fr);overflow:hidden auto;background:#151619;border:1px solid #2b2d33;border-radius:17px}
+#notch .quota-board:not(.tight) {height:max(248px,var(--rows)*52px)}
 #notch .service {position:relative;min-width:0;display:grid;grid-template-columns:198px minmax(0,1fr) 62px;column-gap:14px;align-items:center;padding:0 12px 0 26px}
 #notch .service+.service {border-top:1px solid #26282e}
 #notch .service.reordering {opacity:.45}
 #notch .service.reorder-target {background:#1f2530}
-#notch .windows {min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:center}
+#notch .windows {min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:center;align-self:stretch;grid-auto-rows:1fr}
 #notch .actions {display:flex;justify-content:flex-end;gap:2px}
 #notch .actions button {width:30px;height:28px;padding:0;color:#97a2b6;font-size:11px}
 #notch .actions button:hover {color:#fff}
@@ -102,9 +103,14 @@
 #notch .window b {font-size:14px;color:#fff;font-variant-numeric:tabular-nums}
 #notch .window .meter {grid-column:1/-1;height:5px;border-radius:3px;background:#2d3038;overflow:hidden}
 #notch .window i {display:block;height:100%;border-radius:3px;background:#6fb6ff}
+#notch .service {grid-row:span var(--lines,1)}
+#notch .window.idle b {color:#8b94a5}
 #notch .window.warning i {background:#ff9f43}
 #notch .window.danger b {color:#ff8585}
 #notch .window.danger i {background:#ff6b6b}
+#notch .window.unlimited b {display:flex;align-self:center;color:#b9c9ff}
+#notch .window.unlimited svg {width:24px;height:12px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#notch .window.unlimited i {background:linear-gradient(90deg,#6fb6ff,#a9a2ff)}
 #notch .window small {grid-column:1/-1;font-size:10.5px;line-height:14px;font-weight:500;color:#8b94a5;font-variant-numeric:tabular-nums}
 #notch .window small {display:flex;justify-content:space-between;gap:4px;font-size:10px}
 #notch .window small span {overflow:hidden;text-overflow:ellipsis}
@@ -118,37 +124,68 @@
 #notch .service.none {grid-template-columns:auto;place-content:center;justify-items:center;row-gap:12px}
 #notch .service.none>* {grid-column:1;justify-self:center}
 #notch .service.dim .window {opacity:.55}
-#notch .weather-board {height:164px;background:#151619;border:10px solid #35373b;border-bottom:0;border-radius:17px 17px 0 0;display:grid;grid-template-columns:29% 48% 23%;padding:12px 16px;align-items:center;font:600 12px/1.5 Consolas,monospace;text-transform:uppercase}
+#notch .sky {position:relative;flex:none;overflow:hidden;border:1px solid #26282e;border-radius:18px;background:radial-gradient(420px 200px at 0 0,#1d2a3f80,#1d2a3f00),#131418}
+#notch .weather-board {box-sizing:border-box;min-height:196px;padding:16px 18px 14px 0;display:grid;grid-template:"date now days" auto "date hours days" auto/148px minmax(0,1fr) 206px;gap:10px 22px;align-content:center;color:#c3cad8;font-size:11.5px;line-height:16px;font-variant-numeric:tabular-nums}
+#notch .weather-board:not(:has(>*)) {display:flex;align-items:center;justify-content:center;padding:16px 18px}
+#notch .weather-board>* {min-width:0}
 #notch .weather-board strong,#notch small:not(:where(#island *)) {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#notch .weather-board>div {min-width:0;padding:0 6px}
-#notch h2:not(:where(#island *)) {font:600 32px Inter,sans-serif;margin:6px 0}
-#notch .weather-board>div:nth-child(2)>div {display:flex;text-align:center;justify-content:space-between;padding:6px 12px 0 0}
-#notch em:not(:where(#island *)) {display:block;font:normal 21px/2 "Segoe UI Symbol",sans-serif;color:#ffbf45}
-#notch .weather-board>div:last-child div {display:flex;justify-content:space-between;margin-top:5px}
-#notch .weather-board>div:last-child b {color:#ffe4ac}
-#notch .sky {position:relative;flex:none}
-#notch .places {padding:9px 15px;background:#35373b;border-radius:0 0 17px 17px;height:46px;gap:6px}
-#notch .places button,#notch form:not(:where(#island *)) button {background:#1b1b20;font-size:10px;padding:6px 11px;max-width:100px;overflow:hidden;white-space:nowrap;text-transform:uppercase}
-#notch .places .chosen {background:#509eef}
-#notch .places small {margin-left:auto;font-size:9px;color:#ced0d6}
+#notch .weather-board em {display:block;flex:none;width:22px;height:22px}
+#notch .weather-board em svg {display:block;width:100%;height:100%}
+#notch .date {grid-area:date;display:flex;flex-direction:column;align-items:center;justify-content:center;border-right:1px solid #ffffff14;font-size:13px;line-height:18px;font-weight:600;color:#a9b3c6}
+#notch .date span:first-child {color:#ffd791;letter-spacing:.04em}
+#notch .date time {margin:4px 0 6px;font-size:86px;line-height:78px;font-weight:700;letter-spacing:-.05em;color:#f6f8fc;background:linear-gradient(180deg,#fff 30%,#9db8de);background-clip:text;-webkit-text-fill-color:transparent;padding-right:.05em}
+#notch .now {grid-area:now;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+#notch .now em {width:46px;height:46px}
+#notch .now h2 {margin:0;font:700 40px/44px Inter,"Segoe UI",sans-serif;letter-spacing:-.03em;color:#f6f8fc}
+#notch .now .place {width:100%;display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+#notch .now strong {font-size:12.5px;color:#f6f8fc}
+#notch .now small {font-size:11px;font-weight:500;color:#a9b3c6}
+#notch .now dl {flex:none;display:flex;gap:16px;margin:0 0 0 auto;text-align:right}
+#notch .now dt {font-size:10px;line-height:14px;font-weight:500;color:#8b94a5}
+#notch .now dd {margin:0;font-size:12.5px;line-height:17px;font-weight:700;color:#e8edf6;white-space:nowrap}
+#notch .hours {grid-area:hours;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);justify-items:center}
+#notch .hours>div {display:flex;flex-direction:column;align-items:center;gap:4px}
+#notch .hours span {font-size:10.5px;line-height:14px;font-weight:500;color:#a9b3c6}
+#notch .hours b {font-size:12.5px;color:#f6f8fc}
+#notch .days {grid-area:days;align-self:center;display:grid;gap:9px}
+#notch .days>div {display:grid;grid-template-columns:32px 22px 26px minmax(0,1fr) 26px;column-gap:7px;align-items:center;padding:0 9px;line-height:24px}
+#notch .days span {white-space:nowrap;color:#dbe2ee}
+#notch .days small {text-align:right;font-size:11.5px;font-weight:500;color:#8b94a5}
+#notch .days b {text-align:right;font-size:12px;color:#f6f8fc}
+#notch .days i {position:relative;height:4px;border-radius:2px;background:#2a2d35}
+#notch .days u {position:absolute;top:0;bottom:0;min-width:4px;border-radius:2px;background:linear-gradient(90deg,#6fb6ff,#ffc76a)}
+#notch .places {padding:9px 14px;gap:6px;border-top:1px solid #ffffff12}
+#notch .places button,#notch form:not(:where(#island *)) button {background:#22252c;font-size:11px;line-height:15px;padding:5px 12px;max-width:110px;overflow:hidden;white-space:nowrap;color:#c3cee4}
+#notch .places .chosen {background:#dce9ff;color:#14202f}
+#notch .places small {margin-left:auto;font-size:9.5px;font-weight:500;color:#747d8d}
 #notch form:not(:where(#island *)) {position:absolute;bottom:0;left:0;right:0;background:#26272c;padding:8px 14px;border-radius:15px}
 #notch input:not(:where(#island *)) {border:none;border-radius:20px;background:#111216;color:white;padding:7px 14px}
 #notch form:not(:where(#island *)) div {position:absolute;bottom:100%;left:0;background:#26272c;border-radius:14px;padding:6px}
 #notch form:not(:where(#island *)) div:empty {display:none}
 #notch form:not(:where(#island *)) div button {max-width:none;margin:3px}
+@media(max-width:783px){
+  #notch .weather-board {grid-template:"date now" auto "hours hours" auto "days days" auto/104px minmax(0,1fr);gap:10px 12px;padding:12px}
+  #notch .date time {font-size:52px;line-height:48px;margin:2px 0}
+  #notch .now {flex-wrap:wrap;gap:4px 8px}
+  #notch .now em {width:34px;height:34px}
+  #notch .now h2 {font-size:28px;line-height:34px}
+  #notch .now dl {width:100%;justify-content:space-between;text-align:left}
+  #notch .days {grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-self:auto}
+  #notch .days>div {grid-template-columns:auto auto;justify-content:center;gap:0 6px;padding:3px 0;line-height:18px}
+  #notch .days i {display:none}
+  #notch .places small {display:none}
+}
 @media(prefers-reduced-motion:reduce){#notch .cat::after{animation:none}#notch{transition:none}}
 @media(max-width:620px){#notch .peek:has(.task) time span:first-child{display:none}}
 @media(max-width:560px){#notch .task.waiting+.running{display:none}}
-@media(max-width:700px){#notch .weather-board{font-size:10px;padding:10px 0}#notch em:not(:where(#island *)){font-size:14px}#notch .places small{display:none}}
 
-#notch h2:not(:where(#island *)) span{color:#ffbf45}
-#notch .weather-board>div:last-child b{line-height:16px}
-#notch .weather-board>div:nth-child(2)>.hours {margin:8px 14px 0 -12px;padding:8px 12px 7px;border:1px solid transparent;border-radius:14px;
+#notch .weather-board .hours {padding:9px 6px 8px;border:1px solid transparent;border-radius:14px;
  background:linear-gradient(180deg,#24211d,#18181a) padding-box,linear-gradient(135deg,#ffe9bdb3,#c08b3a4d 38%,#8a642c40 66%,#ffcf7a99) border-box;
  box-shadow:0 3px 12px #0006,0 0 14px #ffbf4512,inset 0 1px #ffffff0d}
 /* Drawn behind the row so its text stays aligned with the other days. */
-#notch .weather-board>div:last-child .today:nth-child(n) {position:relative;isolation:isolate;margin:9px 0;color:#fff6e2}
-#notch .today::before {content:"";position:absolute;inset:-4px -9px;z-index:-1;border:1px solid transparent;border-radius:9px;
+#notch .days .today {position:relative;isolation:isolate}
+#notch .days .today span {color:#ffe4ac}
+#notch .today::before {content:"";position:absolute;inset:-4px 0;z-index:-1;border:1px solid transparent;border-radius:9px;
  background:linear-gradient(180deg,#2b2721,#1c1b1b) padding-box,linear-gradient(135deg,#ffe9bd,#c08b3a66 42%,#8a642c55 62%,#ffcf7a) border-box;
  box-shadow:0 2px 8px #0007,0 0 10px #ffbf451f,inset 0 1px #ffffff12}
 
@@ -220,10 +257,11 @@
 @media(max-width:783px){
   #notch .window small span:nth-child(2) {display:none}
   /* Two 28px controls and their gap must fit even with eight services. */
-  #notch .quota-board.tight {height:calc(var(--rows)*61px)}
+  #notch .quota-board,#notch .quota-board:not(.tight) {height:max(248px,var(--rows)*61px)}
   #notch .tight .window:not(.pace)>span {line-height:13px}
   #notch .window {row-gap:0;column-gap:5px;line-height:15px}
   #notch .window:not(.pace)>span {grid-column:1/-1;font-size:11px;white-space:normal;line-height:15px;text-wrap:balance}
   #notch .window:not(.pace) b {grid-column:2;grid-row:2;font-size:12px}
   #notch .window:not(.pace) .meter {grid-column:1;grid-row:2;align-self:center}
 }
+#notch .card.duplicate .connection-label i {background:#ffb454;box-shadow:none}

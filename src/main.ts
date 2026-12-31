@@ -32,6 +32,7 @@ import {fitWindow,snapWindow,Dock,Rect} from './window-position';
 import {displayChoices,readDisplay,resolveDisplay,saveDisplay,SavedDisplay} from './notch-display';
 import { homedir } from 'node:os';
 import { ProviderError, ProviderId, ProviderState, providerIds, Reading, quotaWarningDue } from './model';
+import { duplicateAccounts, withFreshest } from './duplicates';
 const demo = process.argv.includes('--demo');
 const testing = process.argv.includes('--test-mode');
 const notchSupported=process.platform==='win32'||(demo&&testing&&process.argv.includes('--test-notch'));
@@ -148,7 +149,11 @@ function paceAntigravity(){if(!demo)poller.setMinimumInterval('gemini',settings.
 let autoReconnect:AutoReconnect|undefined;
 let diagnostics:Diagnostics|undefined;
 let morningHello:MorningHello|undefined;
-function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, notchCovered:covered||!win?.isVisible(), claudeWebBound:providers?.claudeWebBound,claudeBlocked:providers?.claudeBlocked,claudeCleanupWarning:providers?.claudeCleanupWarning,accountsBlocked:accounts?.blocked,claudeCleanupPending:providers?.claudeCleanupPending, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, notchDisplays:notchDisplays(), platform: process.platform }; }
+function merged(extra=accounts?.snapshot()){
+  const all={...poller?.states,...extra?.providers} as Record<string,ProviderState>,duplicates=duplicateAccounts(all,[...providerIds,...(extra?.accounts??[]).map(a=>a.id)],{...settings.visible,...extra?.visible});
+  return {duplicates,providers:withFreshest(all,duplicates)};
+}
+function snapshot() { const extra=accounts?.snapshot();return { ...merged(extra), settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, notchCovered:covered||!win?.isVisible(), claudeWebBound:providers?.claudeWebBound,claudeBlocked:providers?.claudeBlocked,claudeCleanupWarning:providers?.claudeCleanupWarning,accountsBlocked:accounts?.blocked,claudeCleanupPending:providers?.claudeCleanupPending, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, notchDisplays:notchDisplays(), platform: process.platform }; }
 function publish() {
   persistRateLimits();
   if(taskMonitor)taskPeak?.observe(taskMonitor.snapshot(),!paused);
@@ -157,8 +162,9 @@ function publish() {
   if(poller){const snap=snapshot();diagnostics?.observe(snap);for(const [id,s] of Object.entries(snap.providers) as [string,ProviderState][])if(snap.paused||((snap.auth as any)?.[id]?.pending&&(snap.auth as any)[id].phase!=='syncing')||!s.enabled||['stale','unavailable','signed_out'].includes(s.status))usageHistory?.gap(id);}
   if (!win?.isDestroyed() && !win?.webContents.isDestroyed()) win?.webContents.send('state', snapshot());
   if (settings.notifications && !demo && !testing && Notification.isSupported()) {
-    for (const [accountId,s] of Object.entries({...poller.states,...accounts?.snapshot().providers}) as [string,ProviderState][]) {
-      if (!s.enabled || s.status !== 'ready') continue;
+    const {providers:current,duplicates}=merged();
+    for (const [accountId,s] of Object.entries(current)) {
+      if (duplicates[accountId] || !s.enabled || s.status !== 'ready') continue;
       for (const w of s.reading?.windows ?? []) {
         if(quotaWarningDue(warned,accountId,s.reading?.identityKey,w)){
           new Notification({ title: t(`${s.provider} 配額即將用完`), body: t(`${w.label} 已使用 ${Math.round(w.usedPercent)}%`) }).show();
@@ -489,7 +495,7 @@ else {
     void accounts.tick();
     if(!demo&&!testing)autoReconnect=new AutoReconnect(path.join(app.getPath('userData'),'auto-reconnect.json'),id=>{if(id==='claude'){/* Claude Code has its own sign-in. */if(!providers.claudeWebBound)return Promise.resolve();poller.identityChanged('claude');usageHistory.gap('claude','auth');return connections.prepareClaude();}return accounts.prepareLogin(id);});
     interval = setInterval(() => { if(!paused&&autoReconnect){const current=snapshot();void autoReconnect.check(current.providers as any,Object.values(current.auth).some((a:any)=>a?.pending)).catch(()=>{});} if (!paused) { if (!demo) void credentialWatch.scan(); if(!demo&&settings.enabled.gemini&&settings.googleSource==='antigravity'&&providers.waitingForAntigravityAccount)void poller.authenticated('gemini'); void poller.tick();void accounts.tick(); }
-      if(!demo&&morningHello){const current:any=snapshot();void morningHello.tick(settings.morningHelloEnabled,settings.morningHelloTime,['claude',...current.accounts.filter((a:any)=>a.provider==='claude').map((a:any)=>a.id)].map((id:string)=>({id,state:current.providers[id],pending:current.auth[id]?.pending})),paused);}
+      if(!demo&&morningHello){const current:any=snapshot();void morningHello.tick(settings.morningHelloEnabled,settings.morningHelloTime,['claude',...current.accounts.filter((a:any)=>a.provider==='claude').map((a:any)=>a.id)].filter(id=>!current.duplicates[id]).map((id:string)=>({id,state:current.providers[id],pending:current.auth[id]?.pending})),paused);}
     }, 5000);
   });
   let chromeClosed=false;
