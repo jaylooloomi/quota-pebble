@@ -55,7 +55,7 @@ async function endChildren(pid: number, from: number, to: number) {
         } finally { $proc.Dispose() }
       }
     }`;
-  await exec(powershell(), ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 10000 }).catch(()=>{});
+  await exec(powershell(), ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 20000 }).catch(()=>{});
 }
 function run(command: AgyCommand, args: string[], timeout: number, cleanUp = true): Promise<Result> {
   return new Promise((resolve, reject) => {

@@ -45,18 +45,18 @@ Claude、Codex 和 Antigravity 都能新增多組帳號，合計最多 20 組，
 ## 三步開始
 
 1. 下載並執行[v1.34.0 Windows x64 免安裝 EXE](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.34.0/Quota.Pebble.1.34.0.Windows.x64.exe)。macOS 可從 [v1.16.10 發布頁](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10)下載 Apple 晶片或 Intel 對應的 ZIP。
-2. 在「帳號」連接需要的服務。Windows v1.32.3 會用 Google Chrome 專用視窗登入 Claude。Pebble 辨識到登入完成後會關閉視窗，再確認帳號與組織並同步配額。若視窗仍開著，手動關閉即可接續同步。
+2. 在「帳號」連接需要的服務。主卡可沿用經核對的 Claude Code 登入。設定網頁備援或新增獨立 Claude 帳號時，會用 Google Chrome 專用視窗登入 Claude。Pebble 辨識到登入完成後會關閉視窗，再確認帳號與組織並同步配額。若視窗仍開著，手動關閉即可接續同步。
 3. 到「配額」查看用量和重置時間，切到「配速」規劃用量，或到「任務」看執行狀態。
 
 ## 資料來源
 
 | 服務 | 配額／使用量 | 任務狀態 |
 | --- | --- | --- |
-| Claude | 使用 Chrome 登入工作階段查詢 Claude 非公開網頁配額端點，每帳號通常每 15 分鐘更新。 | Claude Code 本機任務登錄與已授權的 Remote Control 工作階段。 |
-| Codex | 官方 app-server 的配額 RPC，使用 ChatGPT 訂閱登入。無法連線時會直接查詢 ChatGPT 用量端點。請安裝並登入 [Codex CLI](https://developers.openai.com/codex/cli)。 | 本機事件紀錄與官方中繼的任務 RPC。 |
-| Antigravity／Gemini | 已登入的 `agy` 指令（1.5.22 以上）可在 Antigravity 未開啟時讀取。本機配額服務則需保持執行並登入。也可選擇企業 Gemini Code Assist 來源。 | Antigravity 本機任務 RPC 與 Google 官方 Remote Control 中繼。 |
+| Claude | 先核對 Claude Code 帳號與組織，再查詢配額。同帳號的網頁登入可供備援，獨立帳號使用各自的 Chrome 登入。 | Claude Code 本機任務登錄與已授權的 Remote Control 工作階段。 |
+| Codex | 官方 app-server 的配額 RPC，使用 ChatGPT 訂閱登入。連線失敗時可改查 ChatGPT 用量端點。請安裝並登入 [Codex CLI](https://developers.openai.com/codex/cli)。 | 本機事件紀錄與官方中繼的任務 RPC。 |
+| Antigravity／Gemini | 已登入的 agy 1.5.22 以上版本可在應用程式關閉時讀取額度。本機服務備援需要開啟並登入應用程式。也可選擇企業 Gemini Code Assist 來源。 | Antigravity 本機任務 RPC 與 Google 官方 Remote Control 中繼。 |
 
-畫面數字代表配額比例。Codex 主帳號約每 2 分鐘更新，新增的 Codex 帳號每 5 分鐘，Antigravity 每 15 分鐘。手動更新也遵守冷卻時間，HTTP 429 的重試時間會跨重啟保留。
+畫面數字代表配額比例。Claude 和 Antigravity 通常每 15 分鐘更新，Codex 主帳號與 Gemini Code Assist 約每兩分鐘更新，新增的 Codex 帳號約每五分鐘更新。手動更新和登入變化仍遵守限流，HTTP 429 的重試時間會跨重啟保留。
 
 ### 遠端任務
 

@@ -14,7 +14,7 @@ import {IdleTracker} from './task-idle';
 import {TaskPeak} from './task-peak';
 import {UsageHistory} from './usage-history';
 import {AutoReconnect} from './auto-reconnect';
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray, globalShortcut, powerMonitor, Notification, safeStorage, clipboard } from 'electron';
+import { dialog, app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray, globalShortcut, powerMonitor, Notification, safeStorage, clipboard } from 'electron';
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import {startupExecutable,syncLoginStartup} from './login-startup';
@@ -31,7 +31,7 @@ import {MorningHello} from './morning-hello';
 import {fitWindow,snapWindow,Dock,Rect} from './window-position';
 import {displayChoices,readDisplay,resolveDisplay,saveDisplay,SavedDisplay} from './notch-display';
 import { homedir } from 'node:os';
-import { ProviderError, ProviderId, ProviderState, providerIds, Reading } from './model';
+import { ProviderError, ProviderId, ProviderState, providerIds, Reading, quotaWarningDue } from './model';
 const demo = process.argv.includes('--demo');
 const testing = process.argv.includes('--test-mode');
 const notchSupported=process.platform==='win32'||(demo&&testing&&process.argv.includes('--test-notch'));
@@ -148,7 +148,7 @@ function paceAntigravity(){if(!demo)poller.setMinimumInterval('gemini',settings.
 let autoReconnect:AutoReconnect|undefined;
 let diagnostics:Diagnostics|undefined;
 let morningHello:MorningHello|undefined;
-function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, notchCovered:covered||!win?.isVisible(), claudeCleanupPending:providers?.claudeCleanupPending, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, notchDisplays:notchDisplays(), platform: process.platform }; }
+function snapshot() { const extra=accounts?.snapshot();return { providers: {...poller.states,...extra?.providers}, settings:{...settings,order:[...settings.order.filter(id=>providerIds.includes(id as ProviderId)||accounts?.has(id)),...(extra?.accounts??[]).map(a=>a.id).filter(id=>!settings.order.includes(id))],enabled:{...settings.enabled,...extra?.enabled},visible:{...settings.visible,...extra?.visible},reservePercent:{...settings.reservePercent,...extra?.reservePercent},paceWindows:{...settings.paceWindows,...extra?.paceWindows}}, tasks:taskMonitor?{...taskMonitor.snapshot(),peak:taskPeak?.snapshot()}:undefined, petMessages:petMessages?.snapshot(), petGrowth:petGrowth?.snapshot(), morningHello:morningHello?.snapshot()??{}, accounts:extra?.accounts??[], auth:{...connections?.states,...extra?.auth}, expanded, paused, demo, notchCovered:covered||!win?.isVisible(), claudeWebBound:providers?.claudeWebBound,claudeBlocked:providers?.claudeBlocked,claudeCleanupWarning:providers?.claudeCleanupWarning,accountsBlocked:accounts?.blocked,claudeCleanupPending:providers?.claudeCleanupPending, claudeQuotaSource:providers?.usesClaudeWeb?'web':'oauth', version: app.getVersion(), notchSupported, notchDisplays:notchDisplays(), platform: process.platform }; }
 function publish() {
   persistRateLimits();
   if(taskMonitor)taskPeak?.observe(taskMonitor.snapshot(),!paused);
@@ -160,11 +160,7 @@ function publish() {
     for (const [accountId,s] of Object.entries({...poller.states,...accounts?.snapshot().providers}) as [string,ProviderState][]) {
       if (!s.enabled || s.status !== 'ready') continue;
       for (const w of s.reading?.windows ?? []) {
-        const key = `${accountId}:${w.id}`;
-        const reset = w.resetsAt ?? 'unknown';
-        if (w.usedPercent < 85) warned.delete(key);
-        if (w.usedPercent >= 90 && warned.get(key) !== reset) {
-          warned.set(key, reset);
+        if(quotaWarningDue(warned,accountId,s.reading?.identityKey,w)){
           new Notification({ title: t(`${s.provider} 配額即將用完`), body: t(`${w.label} 已使用 ${Math.round(w.usedPercent)}%`) }).show();
         }
       }
@@ -232,6 +228,22 @@ function demoReading(id: ProviderId): Reading {
     : id === 'claude' ? [{ id: 'session', label: '5 小時', usedPercent:64, resetsAt: later(2.4) }, { id: 'weekly', label: '每週', usedPercent:43, resetsAt: later(72) }]
     : [{ id:'weekly', label:'7 天', usedPercent:88, resetsAt: later(96) }] };
 }
+// Slow filesystem operations may finish later. A retry joins the same operation.
+const cleanupJobs=new Map<string,{channel:string;work:Promise<unknown>}>();
+async function cleanupResponse(key:string,work:()=>unknown,channel:string){
+  const existing=cleanupJobs.get(key);
+  const removeAfterLogout=existing?.channel==='logout'&&channel==='account-remove';
+  if(existing&&existing.channel!==channel&&!removeAfterLogout)return {ok:false,message:'清理未完成，請稍後重試'};
+  let job=removeAfterLogout?undefined:existing?.work;
+  if(!job){
+    const previous=existing?.work.catch(()=>{})??Promise.resolve();
+    job=previous.then(work).finally(()=>{if(cleanupJobs.get(key)?.work===job)cleanupJobs.delete(key);});
+    cleanupJobs.set(key,{channel,work:job});
+  }
+  let timer:NodeJS.Timeout|undefined;
+  try{return await Promise.race([job,new Promise(resolve=>{timer=setTimeout(()=>resolve({ok:false}),8000);})]);}
+  finally{clearTimeout(timer);}
+}
 function installHandlers() {
   // Only our trusted local renderer may call IPC. No arbitrary URLs, commands or paths.
   for (const [channel, handler] of Object.entries({
@@ -255,6 +267,13 @@ function installHandlers() {
     'panel-height': (_event: any, value: unknown) => { if (typeof value === 'number' && Number.isFinite(value)) { const height = Math.max(480, Math.min(1200, Math.ceil(value))); if (height !== panelHeight) { panelHeight = height; if (!settings.notch) reposition(); } } },
     'refresh': async () => { if (!paused) await Promise.all([poller.tick(true),accounts.tick(true)]); return snapshot(); },
     'account-add': (_event:any,label:unknown,kind:unknown)=>{try{return {ok:true,id:accounts.add(label,kind)};}catch(e){return {ok:false,message:e instanceof ProviderError?e.message:'無法新增帳號'};}},
+    'retry-cleanup':async (_event:any,id:unknown)=>{
+      try{
+        if(id==='claude')await providers.retryClaudeCleanup();
+        else await accounts.retryCleanup(id);
+        publish();return {ok:true};
+      }catch{return {ok:false};}
+    },
     'account-remove': async (_event:any,id:unknown)=>{try{await accounts.remove(id);usageHistory.clear(String(id));return {ok:true};}catch{return {ok:false,message:'無法移除帳號'};}},
     'account-rename': (_event:any,id:unknown,label:unknown)=>{try{accounts.rename(id,label);return {ok:true};}catch(e){return {ok:false,message:e instanceof ProviderError?e.message:'無法重新命名'};}},
     'hide': () => win.hide(),
@@ -305,14 +324,20 @@ function installHandlers() {
     },
     'continue-claude-login': (_event:any,raw:unknown)=>{if(demo)return;if(accounts.has(raw))void accounts.continueLogin(raw);else if(raw==='claude')void connections.continueClaude();},
     'reopen-login': (_event: any, raw: unknown) => accounts.has(raw)?accounts.reopen(raw):connections.reopen(validateId(raw)),
-    'cancel-login': (_event: any, raw: unknown) => accounts.has(raw)?accounts.cancel(raw):(raw==='claude'&&connections.cancelPreparation()?undefined:providers.cancelLogin(validateId(raw))),
+    'cancel-login': (_event: any, raw: unknown) => accounts.has(raw)?accounts.cancel(raw):(raw==='claude'&&connections.cancelPreparation()?connections.cancellation:providers.cancelLogin(validateId(raw))),
     'logout': async (_event: any, raw: unknown) => {
       if(accounts.has(raw)){if(demo)return {ok:false,message:'展示模式不會登出帳號'};try{await accounts.logout(raw);usageHistory.gap(raw);return {ok:true};}catch(e){return {ok:false,message:e instanceof ProviderError?e.message:'登出未完成，請稍後重試'};}}
       const id=validateId(raw);
       if (demo) return {ok:false,message:'展示模式不會登出帳號'};
       if (connections.states[id]?.pending) return {ok:false,message:'請先取消或完成目前的登入'};
       try {
-        await providers.logout(id);usageHistory.gap(id);await poller.signedOut(id);delete connections.states[id];publish();return {ok:true};
+        const finish=async()=>{
+          await providers.logout(id);usageHistory.gap(id);await poller.signedOut(id);
+          if(!connections.states[id]?.pending)delete connections.states[id];
+          publish();
+        };
+        await connections.finishLogout(finish,id);
+        return {ok:true};
       } catch(e) { return {ok:false,message:e instanceof ProviderError?e.message:'登出未完成，請稍後重試'}; }
     },
     'open-antigravity': async () => {
@@ -331,14 +356,23 @@ function installHandlers() {
       if(demo)return {ok:false,message:'展示模式不會開啟外部應用'};
       const file=process.platform==='win32'?path.join(homedir(),'AppData/Local/Programs/Antigravity/Antigravity.exe'):process.platform==='darwin'?'/Applications/Antigravity.app':null;
       if(!file)return {ok:false,message:'請自行開啟 Antigravity，在其中登出並切換 Google 帳號'};
+      const known=await providers.captureAntigravityBaseline();
+      if(!known){
+        const choice=await dialog.showMessageBox({type:'question',message:t('無法確認原帳號，改用 Antigravity 應用程式的登入？'),buttons:[t('取消'),t('確認')],cancelId:0,defaultId:0});
+        if(choice.response!==1)return {ok:false,message:t('取消')};
+      }
       const error=await shell.openPath(file);if(error)return {ok:false,message:'請自行開啟 Antigravity，在其中登出並切換 Google 帳號'};
-      poller.identityChanged('gemini');usageHistory.boundary('gemini');providers.beginAntigravitySwitch();poller.clearRateLimit('gemini');settings.enabled.gemini=true;poller.setEnabled('gemini',true);saveSettings();await poller.signedOut('gemini');void poller.authenticated('gemini');publish();return {ok:true};
+      poller.identityChanged('gemini');usageHistory.boundary('gemini');providers.beginAntigravitySwitch(!known);poller.clearRateLimit('gemini');settings.enabled.gemini=true;poller.setEnabled('gemini',true);saveSettings();await poller.signedOut('gemini');void poller.authenticated('gemini');publish();return {ok:true};
     },
     'submit-code': (_event: any, raw: unknown, code: unknown) => accounts.has(raw)?accounts.submit(raw,code):connections.submitCode(validateId(raw), code),
   })) {
     ipcMain.handle(channel, (event, ...args) => {
       if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Untrusted sender');
-      return (handler as (...args: any[]) => unknown)(event, ...args);
+      const run=()=>(handler as (...args: any[]) => unknown)(event,...args);
+      if(['account-remove','retry-cleanup','logout'].includes(channel)&&typeof args[0]==='string'&&(args[0]==='claude'||accounts.has(args[0])))
+        return cleanupResponse(args[0],run,channel);
+      if(channel==='cancel-login')return Promise.resolve().then(run).catch(()=>({ok:false,message:'清理未完成，請稍後重試'}));
+      return run();
     });
   }
 }
@@ -367,6 +401,7 @@ else {
     taskMonitor=new TaskMonitor(testing?(process.env.QUOTA_TEST_SESSION_ROOT||path.join(app.getPath('userData'),'codex-sessions')):path.join(process.env.CODEX_HOME||path.join(homedir(),'.codex'),'sessions'),publish,!demo&&!testing,item=>{diagnostics?.taskNotice('completed',item.provider,'eligible');idleTracker.completion(item.id);if(settings.taskCompletionNotifications&&!paused)taskBubble?.enqueue(item);},()=>{const dir=process.env.CLAUDE_CONFIG_DIR||path.join(homedir(),'.claude');return [...(settings.enabled.claude?[{directory:dir,config:process.env.CLAUDE_CONFIG_DIR?path.join(dir,'.claude.json'):path.join(homedir(),'.claude.json'),label:'Claude'}]:[]),...(accounts?.snapshot().accounts||[]).filter((a:any)=>a.provider==='claude'&&accounts.snapshot().enabled[a.id]).map((a:any)=>({directory:path.join(app.getPath('userData'),'claude-accounts',a.id),config:path.join(app.getPath('userData'),'claude-accounts',a.id,'.claude.json'),label:a.label}))];});
     diagnostics=new Diagnostics(path.join(app.getPath('userData'),demo?'demo-logs':'logs'));diagnostics.startup(app.getVersion(),settings.enabled);
     const web=demo?undefined:new ClaudeWebSession(path.join(app.getPath('userData'),'claude-web','primary'),t);
+    if(web?.cleanupPending&&!web.blocked)void web.retryCleanup().then(()=>publish()).catch(()=>{});
     if(web&&!testing)diagnostics.webMigration(await web.importValidation(path.join(app.getPath('appData'),'quota-pebble-web-validation','verified-session.bin')).catch(()=>'failed'));
     providers = new Providers(new Gemini(new GeminiVault(app.getPath('userData'), safeStorage)), () => settings.googleSource,undefined,web);
     providers.keepAntigravityChoice(settings.antigravityApp===true,()=>{settings.antigravityApp=true;saveSettings();});
@@ -378,6 +413,7 @@ else {
     accounts=new Accounts(path.join(app.getPath('userData'),demo?'demo-claude-accounts':'claude-accounts'),(directory,kind)=>{
       if(kind!=='claude'){const service=kind==='codex'?new CodexAccount(directory):new AgyAccount(directory);if(demo)service.read=async()=>demoReading(kind);return service;}
       const service=new Providers(new Gemini(new GeminiVault(app.getPath('userData'),safeStorage)),()=>settings.googleSource,directory,demo?undefined:new ClaudeWebSession(path.join(directory,'web-quota'),t));
+      if(service.claudeCleanupPending&&!service.claudeBlocked)void service.retryClaudeCleanup()?.then(()=>publish()).catch(()=>{});
       if(demo)service.read=async()=>demoReading('claude');
       return service;
     },openAuthUrl,publish,()=>{if(!quitting&&win&&!win.isDestroyed()){setExpanded(true);win.show();win.focus();}},(id,reading,time)=>{usageHistory.record(id,reading,time,accountKind(id)==='codex'?300000:600000);petGrowth.record(id,reading,time);});
@@ -389,17 +425,23 @@ else {
       const timer=setTimeout(()=>{if(!quitting){if(id==='claude')void poller.refresh('claude',true);else void accounts.refreshAccount(id);}},5500);timer.unref();
     },publish);
     credentialWatch = new CredentialWatch({
-      claude: [path.join(claudeCodePlaces().directory(), '.credentials.json')],
+      claude: [path.join(claudeCodePlaces().directory(), '.credentials.json'),claudeCodePlaces().config()],
       gemini: [path.join(app.getPath('userData'), 'gemini-session.bin'), path.join(homedir(), '.gemini', 'oauth_creds.json')],
-    }, async (id, modifiedAt) => {
-      if (!poller.states[id].enabled || connections.states[id]?.pending) return;
+    }, async (id, modifiedAt, credentialsChanged) => {
       const state = poller.states[id];
-      // Claude Code renews its login every few hours. Read again only if that was missing.
-      if (id === 'claude') { if (state.status !== 'ready') await poller.refresh(id, true); return; }
+      if (id === 'claude') {
+        if(providers.claudeWebBound)return;
+        return poller.claudeLoginChanged(
+          identity=>providers.matchesClaudeLogin(identity,credentialsChanged),
+          ()=>{usageHistory.boundary('claude');if(!connections.states.claude?.pending)delete connections.states.claude;},
+          !!connections.states[id]?.pending
+        );
+      }
+      if(!state.enabled||connections.states[id]?.pending)return;
       if (state.status === 'ready' && state.updatedAt && Date.parse(state.updatedAt) >= modifiedAt) return;
       await poller.authenticated(id);
       if (poller.states[id].status === 'ready') { connections.states[id] = { pending: false, phase: 'ready', message: '已偵測到登入更新，配額已自動同步' }; publish(); }
-    });
+    },()=>providers.claudeConfigIdentity());
     for (const id of providerIds) poller.states[id].enabled = settings.enabled[id];
     const area = screen.getPrimaryDisplay().workArea;
     win = new BrowserWindow({ width: 464, height: 76, x: settings.x ?? Math.round(area.x + (area.width - 464) / 2), y: settings.y ?? area.y + 12,

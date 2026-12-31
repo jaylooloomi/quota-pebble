@@ -7,7 +7,7 @@
       for(const w of s.reading?.windows??[]){
         if(!Number.isFinite(w.usedPercent)||w.usedPercent<80||w.usedPercent>100||!(Date.parse(w.resetsAt)>now))continue;
         const level=w.usedPercent>=100?3:w.usedPercent>=95?2:1;
-        const key=JSON.stringify([id,w.id,w.resetsAt]);
+        const key=JSON.stringify([id,s.reading.identityKey??'',w.id,w.resetsAt]);
         if(seen[`${key}:${level}`])continue;
         result.push({id,provider:id.replace(/-account-.*/,''),key,level,label:w.label,remaining:Math.round(100-w.usedPercent),reset:w.resetsAt});
       }

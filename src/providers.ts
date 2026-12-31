@@ -24,15 +24,24 @@ export class Providers {
   private antigravity = new Antigravity(undefined, undefined, new AgyUsage(undefined, undefined, agySignedIn));
   /** Restores the choice of an earlier run and reports a new one. */
   keepAntigravityChoice(preferApp:boolean,chosen:()=>void){this.antigravity.preferApp=preferApp;this.antigravity.onPreferApp=chosen;}
-  beginAntigravitySwitch(){this.antigravity.beginSwitch();}
+  captureAntigravityBaseline(){return this.antigravity.captureSwitchBaseline();}
+  beginAntigravitySwitch(confirmedUnknown=false){this.antigravity.beginSwitch(confirmedUnknown);}
   cancelAntigravitySwitch(){this.antigravity.cancelSwitch();}
   get waitingForAntigravityAccount(){return this.antigravity.waitingForAccount;}
-  constructor(private gemini: Gemini, private googleSource: () => 'antigravity' | 'code_assist' = () => 'code_assist', private claudeConfigDir?:string, private claudeWeb?:ClaudeWebSession, private claudeCode:Pick<ClaudeCodeUsage,'account'|'read'>=new ClaudeCodeUsage(claudeCodePlaces(claudeConfigDir))) {
+  constructor(private gemini: Gemini, private googleSource: () => 'antigravity' | 'code_assist' = () => 'code_assist', private claudeConfigDir?:string, private claudeWeb?:ClaudeWebSession, private claudeCode:Pick<ClaudeCodeUsage,'account'|'read'|'matches'>=new ClaudeCodeUsage(claudeCodePlaces(claudeConfigDir))) {
     if(claudeConfigDir)this.claudeLogin=new ClaudeLogin(()=>this.claudeCommand());
   }
   get usesClaudeWeb(){return !!this.claudeWeb;}
+  async claudeConfigIdentity(){return (await this.claudeCode.account())?.identity??'missing';}
+  async matchesClaudeLogin(identity:string,credentialsChanged:boolean){
+    return this.claudeCode.matches(identity,credentialsChanged);
+  }
+  get claudeCleanupWarning(){return this.claudeWeb?.cleanupWarning;}
+  get claudeDamagedRecord(){return this.claudeWeb?.damagedRecord;}
+  get claudeBlocked(){return this.claudeWeb?.blocked;}
+  retryClaudeCleanup(){return this.claudeWeb?.retryCleanup();}
   get claudeCleanupPending(){return !!this.claudeWeb?.cleanupPending;}
-  get claudeWebBound(){return !!this.claudeWeb?.account;}
+  get claudeWebBound(){return !this.claudeBlocked&&!!this.claudeWeb?.account;}
   async prepareClaudeWeb(){if(!this.claudeWeb)return false;await this.claudeWeb.prepare();return true;}
   reopenClaudeWeb(){this.claudeWeb?.reopen();}
   waitClaudeWeb(){return this.claudeWeb?.waitForChromeLogin?.();}
@@ -56,7 +65,8 @@ export class Providers {
   private async readClaude(): Promise<Reading> {
     const web = this.claudeWeb;
     if (!web) return this.claudeCode.read();
-    if (this.claudeConfigDir || web.signedOut) return web.read();
+    if(web.signedOut||web.loginChoiceUnknown||this.claudeConfigDir)return web.read();
+    if(web.blocked)return this.claudeCode.read();
     const own = await this.claudeCode.account(), bound = web.account;
     if (bound && (!bound.identity || !own || bound.org !== own.org || bound.identity !== own.identity)) return web.read();
     try {
@@ -96,7 +106,7 @@ export class Providers {
     },300000,async()=>{const stamp=await stat(credentialFile).then(s=>s.mtimeMs).catch(()=>0);if(stamp<=before)return false;const cmd=this.claudeCommand();const r=await exec(cmd.file,[...cmd.args,'auth','status','--json'],{env:cmd.env,windowsHide:true,timeout:10000,maxBuffer:65536});return JSON.parse(r.stdout).loggedIn===true;});}catch(error){const after=await stat(credentialFile).then(s=>s.mtimeMs).catch(()=>0);let verified=false;if(after>before){try{const cmd=this.claudeCommand();const result=await exec(cmd.file,[...cmd.args,'auth','status','--json'],{env:cmd.env,windowsHide:true,timeout:15000,maxBuffer:65536});verified=JSON.parse(result.stdout).loggedIn===true;}catch{}}if(!verified)throw error;}
   }
   submitCode(id: ProviderId, code: unknown) { if (id !== 'claude') throw new ProviderError('auth', '此來源不接受授權碼'); this.claudeLogin.submitCode(code); }
-  cancelLogin(id: ProviderId) { if (id === 'claude'){this.claudeLogin.close();this.claudeWeb?.cancel();} }
+  cancelLogin(id: ProviderId) { if (id === 'claude'){this.claudeLogin.close();return this.claudeWeb?.cancel();} }
   async logout(id: ProviderId) {
     if (this.authJobs.has(id)) throw new ProviderError('auth','請先取消或完成目前的登入');
     if (id === 'codex') { await this.rpc.call('account/logout'); return; }

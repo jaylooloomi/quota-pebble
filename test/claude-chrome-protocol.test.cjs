@@ -67,3 +67,17 @@ test('an unrelated debugging endpoint never receives close or cookie commands',(
   await assert.rejects(login.start());await login.close();
   assert.deepEqual(calls.map(c=>c.method),['Browser.getBrowserCommandLine']);
 },{'Browser.getBrowserCommandLine':{arguments:['--headless=new']}}));
+test('Chrome ownership timeout is distinct from a confirmed busy profile',{skip:process.platform!=='win32'},async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ownership-')),dir=path.join(root,folder,'chrome-login');
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,'pebble-owner.json'),JSON.stringify({id:org,pid:1}));
+  t.mock.method(fs,'existsSync',file=>String(file).endsWith('chrome.exe')||existsSync(file));
+  let busy=false;
+  const original=processes.execFile;t.after(()=>{processes.execFile=original;});
+  processes.execFile=(_shell,_args,_opts,callback)=>{
+    if(!busy)callback(Error('timeout'));else callback(null,{stdout:'busy'});
+  };
+  const remove=()=>require('../dist/claude-chrome-login').deleteChromeProfile(dir);
+  await assert.rejects(remove(),/無法確認 Chrome 狀態/);busy=true;
+  await assert.rejects(remove(),/仍在使用中/);assert.ok(existsSync(dir));
+});

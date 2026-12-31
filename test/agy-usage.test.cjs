@@ -62,7 +62,7 @@ test('signing out in the app first counts as leaving the old account',async()=>{
 });
 test('waiting for another account ends after ten minutes',async()=>{
   let now=0;const adapter=new Antigravity(async()=>[],undefined,fake(fromAgy),()=>now);adapter.beginSwitch();
-  await assert.rejects(adapter.read());now=600001;assert.equal(adapter.waitingForAccount,false);assert.equal((await adapter.read()).source,'agy');
+  await assert.rejects(adapter.read());now=600001;assert.equal(adapter.waitingForAccount,false);await assert.rejects(adapter.read());assert.equal(adapter.preferApp,true);
 });
 test('after a switch agy is asked only when it shares the login of the app',async()=>{
   for(const shared of [false,true]){
@@ -100,6 +100,17 @@ test('a hanging agy settles even when termination fails and no exit arrives',asy
     stdout:new PassThrough(),stderr:new PassThrough(),kill(){throw Error('denied');}
   }));
   const source=agy('hang',5);
-  for(let i=0;i<2;i++)await assert.rejects(source.read(),{code:'network'});
+  for(let i=0;i<2;i++){
+    let timer;
+    try{await assert.rejects(Promise.race([source.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('no timeout response')),300);})]),{code:'network'});}
+    finally{clearTimeout(timer);}
+  }
   assert.equal(spawn.mock.callCount(),2);
+});
+test('switch captures the original app before the first new account response',async()=>{
+  const email={value:'old@example.test'},adapter=new Antigravity(...app(email),fake(fromAgy,false));
+  assert.ok(await adapter.captureSwitchBaseline());email.value='new@example.test';adapter.beginSwitch();
+  assert.notEqual((await adapter.read()).source,'agy');assert.equal(adapter.waitingForAccount,false);
+  const fresh=new Antigravity(...app(email),fake(fromAgy,false));fresh.beginSwitch(true);
+  assert.notEqual((await fresh.read()).source,'agy');assert.ok(fresh.preferApp);
 });

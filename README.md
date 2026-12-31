@@ -56,7 +56,7 @@ The official `codex` and `agy` commands keep each added Codex and Antigravity si
 | Codex | The official app-server quota RPC uses your ChatGPT subscription sign-in. On connection failure, Pebble can query the ChatGPT usage endpoint directly. Install and sign in with the [Codex CLI](https://developers.openai.com/codex/cli). | Local event records and the official relay’s task RPC for authorized devices. |
 | Antigravity / Gemini | A signed-in agy CLI (1.5.22 or newer) can report usage with the app closed. The local app service requires a running, signed-in app. Enterprise Gemini Code Assist is an alternative quota source. | Antigravity’s local task RPC and Google’s official Remote Control relay. |
 
-The numbers represent quota percentages. The main Codex account normally refreshes about every 2 minutes, added Codex accounts every 5 minutes, and Antigravity every 15 minutes. Manual refresh follows the same cooldown, and HTTP 429 retry times persist across restarts.
+The numbers represent quota percentages. Claude and Antigravity normally refresh every 15 minutes. The main Codex account and Gemini Code Assist normally refresh every two minutes, and added Codex accounts every five minutes. Manual refresh and sign-in changes respect rate limits, and HTTP 429 retry times persist across restarts.
 
 ### Remote tasks
 

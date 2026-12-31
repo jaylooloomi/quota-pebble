@@ -79,3 +79,16 @@ test('web fallback cooldown survives poller restart',async()=>{
   const next=create(110000);next.restoreRateLimits(JSON.parse(JSON.stringify(first.rateLimits())));
   await next.refresh('claude',true);assert.equal(web.reads,1);assert.equal(next.states.claude.nextPollAt,3700000);
 });
+test('credential verification checks the authenticated profile and local account independently',async()=>{
+ const h=home(),a=answers({}),source=make(h,a);h.login('renewed');
+ assert.equal(await source.matches(key,true),true);h.account('another');assert.equal(await source.matches(key,false),false);
+});
+
+test('damaged web storage still permits primary CLI quota but isolates other cards',async()=>{
+  const code={read:async()=>({identityKey:'fixture'})};
+  const web={blocked:'fixture',account:{identity:'old'},read:async()=>{throw new ProviderError('auth','blocked');}};
+  const primary=service(code,web);
+  assert.equal(primary.claudeWebBound,false);
+  assert.equal((await primary.read('claude')).identityKey,'fixture');
+  await assert.rejects(service(code,web,'fixture').read('claude'),/blocked/);
+});

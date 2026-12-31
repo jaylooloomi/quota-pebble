@@ -1,5 +1,5 @@
 import { ChildProcess, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AgyCommand, AgyUsage, checkAgyVersion, findAgy } from './agy-usage';
@@ -9,6 +9,7 @@ import { findCli } from './cli';
 import { codexLogin } from './codex-login';
 import { CodexUsage } from './codex-usage';
 import { ProviderError, ProviderId, Reading } from './model';
+import { checkProfilePath } from './profile-path';
 import { CodexRpc } from './rpc';
 // One more Codex or Antigravity account. The official command signs in with a folder of its
 // own as its home, so the login the user already has is neither read nor changed. The
@@ -25,7 +26,7 @@ const CODEX_KEYS = ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'CODEX_API_KEY', 'CODEX
 export class CodexAccount {
   private rpc: CodexRpc;
   private usage: CodexUsage;
-  private users = 0;
+  private last:Promise<unknown>=Promise.resolve();
   private signingIn: AbortController | null = null;
   constructor(private home: string, find: () => { file: string; args: string[]; env: NodeJS.ProcessEnv } = () => findCli('codex')) {
     this.rpc = new CodexRpc(() => {
@@ -37,22 +38,30 @@ export class CodexAccount {
   }
   // Codex runs only while it is needed, so many accounts do not mean many programs.
   private async using<T>(job: () => Promise<T>): Promise<T> {
-    this.users++;
-    try { return await job(); } finally { if (--this.users === 0) this.rpc.close(); }
+    const work=this.last.then(job).finally(()=>this.rpc.close());
+    this.last=work.catch(()=>{});
+    return work;
   }
+  get bound(){try{checkProfilePath(this.home);return existsSync(path.join(this.home,'auth.json'));}catch{return false;}}
   async read(_id: ProviderId): Promise<Reading> {
-    if (!existsSync(path.join(this.home, 'auth.json'))) throw signedOut();
-    return this.using(() => this.usage.read());
+    return this.using(async()=>{if(!this.bound)throw signedOut();return this.usage.read();});
   }
   async login(_id: ProviderId, open: Open): Promise<void> {
     if (this.signingIn) throw new ProviderError('auth', '登入正在進行中');
+    checkProfilePath(this.home);
     const signingIn = this.signingIn = new AbortController();
-    try { await this.using(() => codexLogin(this.rpc, open, signingIn.signal)); } finally { this.signingIn = null; }
+    try { await this.using(()=>{if(signingIn.signal.aborted)throw cancelled();return codexLogin(this.rpc,open,signingIn.signal);}); } finally { this.signingIn = null; }
   }
   submitCode(): void { throw new ProviderError('auth', '此來源不接受授權碼'); }
   cancelLogin(): void { this.signingIn?.abort(); }
-  async logout(): Promise<void> { await this.using(() => this.rpc.call('account/logout')); }
-  async close(): Promise<void> { this.cancelLogin(); this.rpc.close(); }
+  async logout(): Promise<void> {
+    checkProfilePath(this.home);
+    await this.using(async()=>{
+      await this.rpc.call('account/logout');
+      if(this.bound)throw new ProviderError('auth','登出未完成，請稍後重試');
+    });
+  }
+  async close(): Promise<void> { this.cancelLogin(); this.rpc.close(); await this.last; }
 }
 
 const AGY_KEYS = ['AGY_ADC_AUTH', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_CLOUD_QUOTA_PROJECT',
@@ -97,25 +106,94 @@ export class AgyAccount {
       return command && { ...command, cwd: home, env: separateEnvironment(command.env, AGY_KEYS, { HOME: home, USERPROFILE: home, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }) };
     };
     this.usage = new AgyUsage(this.command, undefined, async () => this.logins().length > 0);
-    this.settle(); // Pebble may have ended during a sign-in.
+    // A locked backup must not prevent other accounts from starting.
+    try{this.settle();}catch{this.cleanupPending=true;}
   }
   private get store() { return path.join(this.home, '.gemini', 'antigravity-cli'); }
   private files(kept: boolean): string[] {
-    try { return readdirSync(this.store).filter(name => /^antigravity-oauth-token(-unified)?(\.kept)?$/.test(name) && name.endsWith('.kept') === kept).map(name => path.join(this.store, name)); } catch { return []; }
+    checkProfilePath(this.store);
+    try { return readdirSync(this.store).filter(name => /^antigravity-oauth-token(-unified)?(\.kept)?$/.test(name) && name.endsWith('.kept') === kept).map(name => path.join(this.store, name)); } catch(error) {
+      if((error as NodeJS.ErrnoException).code==='ENOENT')return [];
+      throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');
+    }
   }
+  cleanupPending=false;
+  async retryCleanup(){await this.alone(async()=>this.settle());}
+  get bound(){try{return this.logins().length>0||this.files(true).length>0;}catch{return false;}}
   private logins() { return this.files(false); }
   // agy does not say whose quota it shows, so each sign-in counts as another account. That
   // keeps the usage history of two accounts apart.
   private get identityFile() { return path.join(this.home, 'sign-in-id'); }
   private identity() { try { return readFileSync(this.identityFile, 'utf8') || undefined; } catch { return undefined; } }
-  // agy does not sign in again while it has a login, so the old one steps aside until the new one is there.
-  private setAside() { for (const file of this.logins()) renameSync(file, file + '.kept'); }
-  private settle() {
-    const done = this.logins().length > 0;
-    for (const file of this.files(true)) if (done) rmSync(file, { force: true }); else renameSync(file, file.slice(0, -'.kept'.length));
+  private get journal(){return path.join(this.home,'sign-in-switch.json');}
+  private atomic(file:string,value:string){
+    writeFileSync(file+'.tmp',value,{mode:0o600,flush:true});
+    renameSync(file+'.tmp',file);
+  }
+  private setAside(){
+    const next=randomUUID(),files=this.logins();
+    const previous=files.map(file=>path.basename(file)),prior=this.identity()??null;
+    const checksum=this.switchChecksum(next,previous,prior);
+    this.atomic(this.journal,JSON.stringify({next,previous,prior,checksum}));
+    try{for(const file of files)renameSync(file,file+'.kept');}
+    catch{throw new ProviderError('network','Antigravity 登入檔無法移動，請解除鎖定後重試');}
+    return next;
+  }
+  cleanupWarning?:string;
+  private switchChecksum(next:string,previous:string[],prior:string|null){
+    return createHash('sha256').update(JSON.stringify([next,previous,prior])).digest('hex');
+  }
+  private corrupt():never{
+    this.cleanupWarning='帳號切換紀錄損壞，請登出後再登入';
+    throw new ProviderError('auth',this.cleanupWarning);
+  }
+  private recovering=false;
+  private settle(){
+    this.cleanupPending=true;this.cleanupWarning=undefined;
+    this.recovering=true;
+    const active=this.logins(),kept=this.files(true);
+    if(existsSync(this.journal)){
+      let record;
+      try{record=JSON.parse(readFileSync(this.journal,'utf8'));}catch{return this.corrupt();}
+      const {next,previous,prior,checksum}=record??{};
+      if(typeof next!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(next)||!Array.isArray(previous)||
+        previous.length!==new Set(previous).size||
+        !previous.every(name=>typeof name==='string'&&/^antigravity-oauth-token(-unified)?$/.test(name))||
+        kept.some(file=>!previous.includes(path.basename(file).slice(0,-5))))return this.corrupt();
+      // The atomic identity rename is the commit point. Until then, restore
+      // every original file, including a partially completed set-aside.
+      const current=existsSync(this.identityFile)?readFileSync(this.identityFile,'utf8'):undefined;
+      const verified=checksum!==undefined&&checksum===this.switchChecksum(next,previous,prior);
+      if((checksum!==undefined||prior!==undefined)&&(!verified||current!==next&&(current??null)!==prior))return this.corrupt();
+      if(current===next){
+        if(!active.length)return this.corrupt();
+        this.recovering=false;
+        for(const file of kept)rmSync(file,{force:true});
+      }else{
+        const originals=new Set([...active,...kept.map(file=>file.slice(0,-5))].map(file=>path.basename(file)));
+        if(previous.some(name=>!originals.has(name)))return this.corrupt();
+        const added=active.filter(file=>!previous.includes(path.basename(file)));
+        if(!verified&&added.length)return this.corrupt();
+        for(const file of added)rmSync(file,{force:true});
+        for(const file of kept)renameSync(file,file.slice(0,-5));
+      }
+      rmSync(this.journal,{force:true});
+    }else if(kept.length){
+      // Older releases left no commit evidence. Recover the backed-up login
+      // under a fresh history identity when both generations are present.
+      if(active.length){
+        this.atomic(this.identityFile,randomUUID());
+        // A legacy switch may have stopped halfway through moving two files.
+        // Keep unpaired originals, including files already restored on an earlier run.
+      }
+      for(const file of kept)renameSync(file,file.slice(0,-5));
+    }
+    this.recovering=false;
+    this.cleanupPending=false;
   }
   read(_id: ProviderId): Promise<Reading> { return this.alone(() => this.readUsage()); }
   private async readUsage(): Promise<Reading> {
+    if(this.recovering)this.settle();
     if (!this.logins().length) throw signedOut();
     if (!this.command()) throw new ProviderError('missing_cli', '找不到 Antigravity 指令，請先安裝 agy');
     const reading = await this.usage.read(parseAntigravitySummary);
@@ -133,12 +211,20 @@ export class AgyAccount {
         if (!command) throw new ProviderError('missing_cli', '找不到 Antigravity 指令，請先安裝 agy');
         await checkAgyVersion(command);
         if (stopped) throw stopped;
+        if(this.cleanupPending){
+          try{this.settle();}catch(error){if(error instanceof ProviderError)throw error;throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');}
+        }
+        let committed=false;
         try {
-          this.setAside();
+          const next=this.setAside();
           await this.signIn(command, open, progress);
           if (!this.logins().length) throw new ProviderError('auth', '登入未完成，請重試');
-          writeFileSync(this.identityFile, randomUUID(), { mode: 0o600 });
-        } finally { this.settle(); }
+          this.atomic(this.identityFile,next);
+          committed=true;
+        } finally {
+          // A locked backup must not make a successful switch look like a failed one.
+          try{this.settle();}catch{if(!committed)throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');}
+        }
       });
     } finally { this.signingIn = null; this.answered = null; }
   }
@@ -154,6 +240,7 @@ export class AgyAccount {
       this.signingIn = stop;
       this.answered = () => { codeTimer = setTimeout(() => stop(new ProviderError('auth', '授權碼驗證逾時，請重新登入取得新授權碼。')), this.timeouts.code); };
       child.stdout.setEncoding('utf8').on('data', (text: string) => {
+        if(ended!==undefined)return;
         const lines = (line + text).split(/\r?\n/); line = lines.pop()!.slice(-16_384);
         for (const one of lines) {
           const found = link ? null : agySignInLink(one);
@@ -181,7 +268,14 @@ export class AgyAccount {
   }
   cancelLogin(): void { this.signingIn?.(cancelled()); }
   // Not `agy logout`: it may also clear the login in the system's credential store.
-  logout(): Promise<void> { return this.alone(async () => { for (const file of [...this.logins(), ...this.files(true)]) rmSync(file, { force: true }); }); }
+  logout(): Promise<void> {
+    return this.alone(async()=>{
+      // Delete backups first. Otherwise a restart could restore a retired login.
+      for(const file of [...this.files(true),...this.logins()])rmSync(file,{force:true});
+      rmSync(this.journal,{force:true});
+      this.cleanupPending=false;this.recovering=false;this.cleanupWarning=undefined;
+    });
+  }
   // Resolves once agy is gone, so that it cannot write into a folder that is being removed.
   async close(): Promise<void> { this.cancelLogin(); await this.last; }
 }

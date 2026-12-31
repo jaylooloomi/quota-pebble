@@ -103,3 +103,149 @@ test('accounts of every service keep their own kind, folder and login across res
     await a.remove(ids[2]);assert.equal(fs.existsSync(path.join(root,ids[2])),false);
   }finally{await a.close();await remove(root);}
 });
+
+test('Antigravity can retry locked recovery without losing its active login',async t=>{
+  const home=temp();t.after(()=>remove(home));
+  const current=token(home),kept=current+'.kept';
+  fs.mkdirSync(path.dirname(current),{recursive:true});
+  fs.writeFileSync(current,'fixture');fs.writeFileSync(kept,'fixture');
+  const next=require('node:crypto').randomUUID();
+  fs.writeFileSync(path.join(home,'sign-in-id'),next);
+  fs.writeFileSync(path.join(home,'sign-in-switch.json'),JSON.stringify({next,previous:[path.basename(current)]}));
+  const locked=t.mock.method(fs,'rmSync',()=>{throw Error('busy');});
+  const account=agy(home);
+  assert.ok(account.cleanupPending);assert.ok(account.bound);
+  await assert.rejects(account.retryCleanup());locked.mock.restore();
+  await account.retryCleanup();assert.equal(account.cleanupPending,false);
+  assert.ok(fs.existsSync(current));assert.equal(fs.existsSync(kept),false);
+  await account.logout();assert.equal(account.bound,false);
+});
+test('Codex logout can be retried if the server left the login in place',async t=>{
+  const home=temp();t.after(()=>remove(home));
+  const file=path.join(home,'auth.json');fs.writeFileSync(file,'{}');
+  const account=new CodexAccount(home,()=>{throw Error('fixture only');});
+  account.rpc.call=async()=>({});
+  await assert.rejects(account.logout(),{code:'auth'});assert.ok(account.bound);
+  account.rpc.call=async()=>{fs.unlinkSync(file);};
+  await account.logout();assert.equal(account.bound,false);
+});
+
+test('a locked Antigravity backup cannot undo a completed switch or revive the old login',async t=>{
+  const home=temp();t.after(()=>remove(home));
+  const account=agy(home);await signIn(account,'20');
+  const original=fs.rmSync;
+  const locked=t.mock.method(fs,'rmSync',(file,...args)=>{
+    if(String(file).endsWith('.kept'))throw Error('busy');
+    return original(file,...args);
+  });
+  await signIn(account,'70');assert.ok(account.cleanupPending);
+  assert.equal(Math.round((await account.read('gemini')).windows[0].usedPercent),70);
+  await assert.rejects(account.logout());
+  locked.mock.restore();
+  const recovered=agy(home);
+  assert.equal(Math.round((await recovered.read('gemini')).windows[0].usedPercent),70);
+  await recovered.logout();assert.equal(agy(home).bound,false);
+});
+
+test('legacy interrupted Antigravity switch never attributes B to A',async t=>{
+  const home=temp();t.after(()=>remove(home));await signIn(agy(home),'15');
+  const id=path.join(home,'sign-in-id'),old=fs.readFileSync(id,'utf8');
+  fs.renameSync(token(home),token(home)+'.kept');fs.writeFileSync(token(home),'85');
+  const reading=await agy(home).read('gemini');
+  assert.equal(Math.round(reading.windows[0].usedPercent),15);
+  assert.ok(reading.identityKey);assert.notEqual(reading.identityKey,old);
+});
+for(const phase of ['registered','backup','new-login','identity-temp','committed','backup-deleted']){
+  test('Antigravity restart at '+phase+' keeps login and identity together',async t=>{
+    const home=temp();t.after(()=>remove(home));
+    const id=path.join(home,'sign-in-id'),journal=path.join(home,'sign-in-switch.json');
+    const old=require('node:crypto').randomUUID(),next=require('node:crypto').randomUUID();
+    const live=token(home),backup=live+'.kept';
+    fs.mkdirSync(path.dirname(live),{recursive:true});fs.writeFileSync(id,old);fs.writeFileSync(live,'15');
+    fs.writeFileSync(journal,JSON.stringify({next,previous:[path.basename(live)]}));
+    if(phase!=='registered')fs.renameSync(live,backup);
+    if(!['registered','backup'].includes(phase))fs.writeFileSync(live,'85');
+    if(phase==='identity-temp')fs.writeFileSync(id+'.tmp',next);
+    const committed=['committed','backup-deleted'].includes(phase);
+    if(committed)fs.writeFileSync(id,next);
+    if(phase==='backup-deleted')fs.unlinkSync(backup);
+    for(let n=0;n<2;n++){
+      const account=agy(home);assert.equal(account.cleanupPending,false);
+      assert.equal(fs.existsSync(journal),false);
+      assert.equal(fs.readFileSync(id,'utf8'),committed?next:old);
+      assert.ok(fs.readFileSync(live,'utf8')===(committed?'85':'15'));
+      assert.equal(fs.existsSync(backup),false);
+    }
+  });
+}
+
+test('Codex queues sign-out behind a running quota read',async t=>{
+  const home=temp();t.after(()=>remove(home));
+  const file=path.join(home,'auth.json');fs.writeFileSync(file,'{}');
+  const account=new CodexAccount(home,()=>{throw Error('fixture only');});
+  let release,loggedOut=false;
+  account.usage.read=()=>new Promise(resolve=>release=resolve);
+  account.rpc.call=async()=>{loggedOut=true;fs.unlinkSync(file);};
+  const reading=account.read('codex');await new Promise(r=>setImmediate(r));
+  const logout=account.logout();await new Promise(r=>setImmediate(r));
+  assert.equal(loggedOut,false);release({});await Promise.all([reading,logout]);assert.ok(loggedOut);
+});
+test('late Antigravity URL after cancel does not open a browser',async t=>{
+  const {EventEmitter}=require('node:events'),{PassThrough}=require('node:stream');
+  const home=temp();t.after(()=>remove(home));
+  const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),kill(){}});
+  t.mock.method(require('node:child_process'),'spawn',()=>child);
+  const account=agy(home);let opens=0;
+  const result=account.signIn({file:'fixture',args:[],env:{}},async()=>{opens++;},()=>{});
+  account.cancelLogin();
+  child.stdout.write('https://accounts.google.com/o/oauth2/auth?response_type=code&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=s\n');
+  child.emit('exit',1);await assert.rejects(result,{code:'auth'});assert.equal(opens,0);
+});
+test('identity rename failure restores previous Antigravity login and identity',async t=>{
+  const home=temp();t.after(()=>remove(home));const account=agy(home);
+  await signIn(account,'15');const old=(await account.read('gemini')).identityKey;
+  const rename=fs.renameSync;
+  const locked=t.mock.method(fs,'renameSync',(from,to)=>{
+    if(to===path.join(home,'sign-in-id'))throw Error('interrupted');
+    return rename(from,to);
+  });
+  await assert.rejects(signIn(account,'85'));locked.mock.restore();
+  const reading=await agy(home).read('gemini');assert.equal(reading.identityKey,old);
+  assert.equal(Math.round(reading.windows[0].usedPercent),15);
+});
+
+test('legacy partial switch preserves both files across restarts in either order',async t=>{
+  for(const reverse of [false,true]){
+    const home=temp();t.after(()=>remove(home));
+    const one=token(home),two=one+'-unified';fs.mkdirSync(path.dirname(one),{recursive:true});
+    fs.writeFileSync(one+(reverse?'':'.kept'),'15');fs.writeFileSync(two+(reverse?'.kept':''),'25');
+    for(let i=0;i<2;i++){
+      assert.equal(agy(home).cleanupPending,false);
+      assert.ok(fs.readFileSync(one,'utf8')==='15'&&fs.readFileSync(two,'utf8')==='25');
+    }
+  }
+});
+test('damaged or contradictory switch records preserve logins and explain recovery',async t=>{
+  for(const variant of ['syntax','unexpected','edited']){
+    const home=temp();t.after(()=>remove(home));
+    const file=token(home),journal=path.join(home,'sign-in-switch.json');
+    fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,'15');
+    if(variant==='edited')agy(home).setAside();
+    const record=variant==='edited'?JSON.parse(fs.readFileSync(journal,'utf8')):{previous:[]};
+    record.next=require('node:crypto').randomUUID();
+    fs.writeFileSync(journal,variant==='syntax'?'[':JSON.stringify(record));
+    const account=agy(home);
+    assert.ok(account.cleanupPending);assert.match(account.cleanupWarning,/損壞/);
+    await assert.rejects(signIn(account,'25'),/損壞/);
+    assert.ok(fs.readFileSync(file+(variant==='edited'?'.kept':''),'utf8')==='15');
+    await account.logout('gemini');assert.ok(!fs.existsSync(journal));
+  }
+});
+test('locked Antigravity login gives actionable message and preserves the original',async t=>{
+  const home=temp();t.after(()=>remove(home));const file=token(home);
+  fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,'15');
+  const rename=fs.renameSync;
+  t.mock.method(fs,'renameSync',(from,to)=>{if(from===file)throw Object.assign(Error(),{code:'EBUSY'});return rename(from,to);});
+  await assert.rejects(signIn(agy(home),'25'),/解除鎖定/);
+  assert.ok(fs.readFileSync(file,'utf8')==='15');
+});

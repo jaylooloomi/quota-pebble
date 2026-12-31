@@ -28,7 +28,10 @@ export function isLeftoverChrome(commandLine:string,directory:string){
 const endpointOf=(directory:string)=>{try{const lines=readFileSync(path.join(directory,'DevToolsActivePort'),'utf8').trim().split('\n');return /^\d+$/.test(lines[0]??'')&&/^\/devtools\/browser\/[a-f0-9-]+$/.test(lines[1]??'')?`ws://127.0.0.1:${Number(lines[0])}${lines[1]}`:'';}catch{return '';}};
 // If Pebble was stopped, or Chrome started itself again after an update, a hidden Chrome that
 // nobody controls keeps the profile locked.
+const ownedBrowsers=new Map<string,ClaudeChromeLogin>();
 async function closeLeftoverChrome(directory:string){
+  const owned=ownedBrowsers.get(directory);
+  if(owned){await owned.releaseProfile();return;}
   // Never connect to an endpoint left on disk. The launching process records a
   // per-launch identifier which must also appear in the hidden browser arguments.
   if(process.platform!=='win32')return;
@@ -36,7 +39,10 @@ async function closeLeftoverChrome(directory:string){
   try{owner=JSON.parse(readFileSync(path.join(directory,'pebble-owner.json'),'utf8'));}catch{return;}
   if(!Number.isSafeInteger(owner?.pid)||owner.pid<=0||!/^[-a-f0-9]{36}$/.test(owner.id))return;
   const script=`
-    if ($env:PEBBLE_PARENT -ne '${process.pid}' -and (Get-Process -Id $env:PEBBLE_PARENT -ErrorAction SilentlyContinue)) { 'busy'; exit }
+    if ($env:PEBBLE_PARENT -ne '${process.pid}') {
+      $parent=Get-Process -Id $env:PEBBLE_PARENT -ErrorAction SilentlyContinue
+      if ($parent -and (!$env:PEBBLE_STARTED -or [Math]::Abs(([DateTimeOffset]$parent.StartTime).ToUnixTimeMilliseconds()-[long]$env:PEBBLE_STARTED) -lt 2000)) { 'busy'; exit }
+    }
     Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | ForEach-Object {
       $line=$_.CommandLine
       if ($_.ExecutablePath -eq $env:PEBBLE_IMAGE -and
@@ -56,17 +62,18 @@ async function closeLeftoverChrome(directory:string){
     }`;
   const shell=path.join(process.env.SystemRoot||'C:/Windows','System32/WindowsPowerShell/v1.0/powershell.exe');
   const result=await promisify(execFile)(shell,['-NoProfile','-NonInteractive','-Command',script],{
-    windowsHide:true,timeout:10000,env:{...process.env,PEBBLE_DIR:path.resolve(directory),PEBBLE_OWNER:owner.id,
-      PEBBLE_IMAGE:findChrome(),PEBBLE_PARENT:String(owner.pid)}
+    windowsHide:true,timeout:20000,env:{...process.env,PEBBLE_DIR:path.resolve(directory),PEBBLE_OWNER:owner.id,
+      PEBBLE_IMAGE:findChrome(),PEBBLE_PARENT:String(owner.pid),PEBBLE_STARTED:owner.started?String(owner.started):''}
   }).catch(()=>null);
-  if(result?.stdout.trim()==='busy')throw new ProviderError('network','Chrome 登入資料仍在使用中');
+  if(!result)throw new ProviderError('network','無法確認 Chrome 狀態，請稍後重試');
+  if(result.stdout.trim()==='busy')throw new ProviderError('network','Chrome 登入資料仍在使用中');
 }
 // Deletes a profile Pebble made for one sign-in, and with it the session cookies.
 export async function deleteChromeProfile(directory:string){
   chromeLoginArgs(directory);
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(path.basename(path.dirname(directory))))throw new Error('Invalid profile id');
   if(!existsSync(path.dirname(directory)))return;
-  await closeLeftoverChrome(directory);checkProfilePath(directory);await rm(path.dirname(directory),{recursive:true,force:true,maxRetries:15,retryDelay:200});
+  await closeLeftoverChrome(directory);checkProfilePath(directory);await rm(path.dirname(directory),{recursive:true,force:true,maxRetries:0});
 }
 export class ClaudeChromeLogin {
   private child?:ChildProcess;
@@ -84,6 +91,15 @@ export class ClaudeChromeLogin {
   get alive(){return !this.closed&&this.ws?.readyState===WebSocket.OPEN;}
   private get ended(){return !!this.child&&(this.child.exitCode!==null||this.child.signalCode!==null);}
   get pid(){return this.child?.pid;}
+  async releaseProfile(){
+    // A closed debugging pipe can precede the child exit event.
+    if(!this.alive&&this.child&&!this.ended)await new Promise<void>(resolve=>{
+      const timer=setTimeout(resolve,500);
+      this.child!.once('exit',()=>{clearTimeout(timer);resolve();});
+    });
+    if(!this.ended)await this.close(false);
+    if(!this.ended)throw new ProviderError('network','Chrome 登入資料仍在使用中');
+  }
   async start(){
     try{await this.launch();}catch(error){await this.close(false);throw error;}
   }
@@ -96,13 +112,22 @@ export class ClaudeChromeLogin {
     if(this.headless){
       checkProfilePath(this.directory);
       const marker=path.join(this.directory,'pebble-owner.json'),tmp=marker+'.'+owner;
-      writeFileSync(tmp,JSON.stringify({id:owner,pid:process.pid}),{flag:'wx',mode:0o600});
+      writeFileSync(tmp,JSON.stringify({id:owner,pid:process.pid,started:Math.round(Date.now()-1000*process.uptime())}),{flag:'wx',mode:0o600});
       renameSync(tmp,marker);
       args.splice(1,0,'--pebble-owner='+owner,'--enable-automation');
       try{unlinkSync(path.join(this.directory,'DevToolsActivePort'));}catch(error:any){if(error.code!=='ENOENT')throw error;}
     }
     this.child=spawn(findChrome(),args,{windowsHide:!!this.headless,stdio:'ignore'});
-    this.child.on('error',()=>{this.closed=true;});this.child.on('exit',()=>{this.closed=true;this.ws?.close();});
+    if(this.headless)ownedBrowsers.set(this.directory,this);
+    const ended=()=>{
+      if(ownedBrowsers.get(this.directory)===this)ownedBrowsers.delete(this.directory);
+      this.closed=true;this.ws?.close();
+      if(this.closing&&this.headless){
+        const marker=path.join(this.directory,'pebble-owner.json');
+        try{if(JSON.parse(readFileSync(marker,'utf8')).id===owner)unlinkSync(marker);}catch{/* Already removed. */}
+      }
+    };
+    this.child.on('error',ended);this.child.on('exit',ended);
     if(!this.headless)return;
     let endpoint='';
     for(let n=0;n<100&&!this.closed;n++){
@@ -131,7 +156,7 @@ export class ClaudeChromeLogin {
   }
   private call(method:string,params:Record<string,unknown>={},page=false):Promise<any>{
     if(this.ws?.readyState!==WebSocket.OPEN)return Promise.reject(new ProviderError('auth','Chrome 登入視窗已關閉'));
-    const id=++this.next;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.jobs.delete(id);reject(new ProviderError('network','Chrome 登入資料讀取逾時'));},10000);this.jobs.set(id,{resolve,reject,timer});this.ws!.send(JSON.stringify({id,method,params,...(page?{sessionId:this.targetSession}:{})}),(error?:Error)=>{if(error){clearTimeout(timer);this.jobs.delete(id);reject(new ProviderError('network','Chrome 登入連線失敗'));}});});
+    const id=++this.next;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.jobs.delete(id);reject(new ProviderError('network','Chrome 登入資料讀取逾時'));},method==='Browser.close'||method==='Storage.clearCookies'?500:10000);this.jobs.set(id,{resolve,reject,timer});this.ws!.send(JSON.stringify({id,method,params,...(page?{sessionId:this.targetSession}:{})}),(error?:Error)=>{if(error){clearTimeout(timer);this.jobs.delete(id);reject(new ProviderError('network','Chrome 登入連線失敗'));}});});
   }
   async capture(){
     const result=await this.call('Network.getCookies',{urls:['https://claude.ai/']},true);

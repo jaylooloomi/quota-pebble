@@ -165,6 +165,13 @@ const {parseAntigravitySummary}=require('../dist/antigravity');
       assert.match(await page.locator('#quota-groups').textContent(),/Fable/);
       assert.deepEqual(await page.locator('.group-number').allTextContents(),['85%','80%']);
       await page.screenshot({path:`test-results/language-${locale}-claude-model-details.png`});
+      const elapsed=structuredClone(modern);
+      for(const row of elapsed.providers.claude.reading.windows){row.usedPercent=95;row.resetsAt=new Date(Date.now()-1000).toISOString();}
+      await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].webContents.send('state',s),elapsed);
+      await page.locator('.group-number').first().filter({hasText:'100%'}).waitFor();
+      assert.deepEqual(await page.locator('.group-number').allTextContents(),['100%','100%']);
+      assert.deepEqual(await page.locator('.card.claude .quota-number').allTextContents(),['100%','100%']);
+      assert.equal(await page.locator('.group-limit:is(.warning,.danger)').count(),0);
       modern.settings.remaining=false;
       await app.evaluate(({BrowserWindow},value)=>BrowserWindow.getAllWindows()[0].webContents.send('state',value),modern);
       await page.locator('.group-number').first().filter({hasText:'15%'}).waitFor();
@@ -260,17 +267,27 @@ const {parseAntigravitySummary}=require('../dist/antigravity');
     await page.evaluate(()=>window.quota.refresh());
     await page.locator('#tab-accounts').click();
     const extra=page.locator('.card[data-provider="'+added.id+'"]');
+    const offline=await page.evaluate(()=>window.quota.getState());
+    offline.claudeWebBound=true;offline.settings.visible.claude=true;
+    offline.accounts.find(a=>a.id===added.id).bound=true;
+    for(const id of ['claude',added.id])Object.assign(offline.providers[id],{reading:null,status:'unavailable'});
+    await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].webContents.send('state',s),offline);
+    for(const id of ['claude',added.id])await page.locator('.card[data-provider="'+id+'"] .account-logout').waitFor();
+    for(const [locale,retryText] of [['zh-TW',/重試/],['en',/retry/i],['ja',/再試行/],['ko',/다시 시도/]]){
+    await page.evaluate(locale=>window.quota.settings({locale}),locale);
+    await page.locator('html[lang="'+locale+'"]').waitFor();
     for(const [button,dialog] of [['.account-logout','.logout-confirm'],['.remove-account','.remove-confirm']]){
       await extra.locator(button).click();
       const retry=extra.locator(dialog+' button').first();
       await retry.click();
       const alert=extra.locator(dialog+' [role=alert]');
       await alert.waitFor();
-      assert.match(await alert.innerText(),/다시 시도/);
+      assert.match(await alert.innerText(),retryText);
       assert.ok(await retry.isEnabled());
       await extra.locator(dialog+' button').last().click();
     }
-    const report={passed:true,packaged:!!executablePath,locales:['zh-TW','en','ja','ko'],checks:['settings layout and screenshots in all languages','three provider login details','Claude authorization-code form','Claude verification waiting and cancel control','authorization completed separately from quota cooldown','timeout error with retry','expanded source details','percentage toggle has no wrapping','all quota cards fit','immediate translation and Chinese restoration','language persists across restart','invalid language ignored','failed account cleanup shows translated retry controls']};
+    }
+    const report={passed:true,packaged:!!executablePath,locales:['zh-TW','en','ja','ko'],checks:['settings layout and screenshots in all languages','three provider login details','Claude authorization-code form','Claude verification waiting and cancel control','authorization completed separately from quota cooldown','timeout error with retry','expanded source details','percentage toggle has no wrapping','all quota cards fit','immediate translation and Chinese restoration','language persists across restart','invalid language ignored','failed account cleanup shows translated retry controls','offline bound logout','expired model details match the card']};
     await fs.writeFile('test-results/i18n.json',JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
   }finally{await app.close();await fs.rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:200});}

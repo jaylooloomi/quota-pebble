@@ -1,6 +1,6 @@
 import {checkProfilePath} from './profile-path';
 import {BrowserWindow,dialog,session,safeStorage,Session} from 'electron';
-import {readFileSync,writeFileSync,mkdirSync,renameSync,existsSync} from 'node:fs';
+import {lstatSync,realpathSync,readFileSync,writeFileSync,mkdirSync,renameSync,existsSync,unlinkSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {ClaudeWebQuota} from './claude-web-quota';
@@ -12,6 +12,23 @@ type Binding={version:1;partition:string;org:string;userAgent?:string;chromeDire
 const uuid=/^[a-f0-9-]{36}$/;
 const loginHosts=new Set(['claude.ai','accounts.google.com','appleid.apple.com','auth.anthropic.com','platform.claude.com']);
 export const allowedClaudeLoginUrl=(url:string)=>{try{const u=new URL(url);return u.protocol==='https:'&&loginHosts.has(u.hostname)&&!u.username&&!u.password;}catch{return false;}};
+// A redirected profile may be inspected for a prior sign-out, never opened
+// for login or deletion. Only confirmed absence permits local CLI fallback.
+function redirectedLoginChoice(file:string):'signed-out'|'absent'|'unknown'{
+  try{
+    let parent=path.dirname(file);
+    while(!lstatSync(parent,{throwIfNoEntry:false})){
+      const next=path.dirname(parent);
+      if(next===parent)return 'unknown';
+      parent=next;
+    }
+    const resolved=path.join(realpathSync.native(parent),path.relative(parent,file));
+    const marker=lstatSync(resolved,{throwIfNoEntry:false});
+    if(!marker)return 'absent';
+    if(!marker.isFile()||marker.size>128)return 'unknown';
+    return readFileSync(resolved,'utf8').trim()==='null'?'signed-out':'unknown';
+  }catch{return 'unknown';}
+}
 export class ClaudeWebSession {
   private binding?:Binding;
   private active?:{partition:string;session:Session;source:ClaudeWebQuota;chrome?:ClaudeChromeLogin};
@@ -21,16 +38,61 @@ export class ClaudeWebSession {
   private closed=false;
   /** True after a sign-out, until the next sign-in. */
   signedOut=false;
+  loginChoiceUnknown=false;
   constructor(private root:string,private text:(value:string)=>string=value=>value,private useChrome=true){
-    checkProfilePath(root);mkdirSync(root,{recursive:true,mode:0o700});this.file=path.join(root,'web-quota.json');
-    try{if(existsSync(this.file+'.cleanup')){
-      for(const [partition,dir] of JSON.parse(readFileSync(this.file+'.cleanup','utf8'))){
-        if(typeof partition==='string'&&/^persist:pebble-claude-web-[a-f0-9-]{36}$/.test(partition)&&
-          (dir===null||typeof dir==='string'&&uuid.test(dir)))this.retired.set(partition,dir??undefined);
+    this.file=path.join(root,'web-quota.json');
+    try{checkProfilePath(root);mkdirSync(root,{recursive:true,mode:0o700});}
+    catch{
+      const choice=redirectedLoginChoice(this.file);
+      this.signedOut=choice==='signed-out';
+      this.loginChoiceUnknown=choice==='unknown';
+      this.blocked='登入資料夾無法安全存取，請還原為非連結資料夾後重開';return;
+    }
+    let record='web-quota.json';
+    try{
+      const marker=lstatSync(this.file,{throwIfNoEntry:false});
+      if(marker){
+        if(!marker.isFile())throw Error();
+        const b=JSON.parse(readFileSync(this.file,'utf8'));
+        this.signedOut=b===null;
+        if(b!==null){
+          if(b.version!==1||!this.valid(b.partition,b.chromeDirectory??null)||!uuid.test(b.org))throw Error();
+          this.binding=b;
+        }
       }
-    }}catch{throw new ProviderError('auth','無法讀取待清理登入資料');}
-    try{const b=JSON.parse(readFileSync(this.file,'utf8'));this.signedOut=b===null;if(b.version===1&&/^persist:pebble-claude-web-[a-f0-9-]{36}$/.test(b.partition)&&uuid.test(b.org)&&(!b.chromeDirectory||uuid.test(b.chromeDirectory)))this.binding=b;}catch{}
+      record='web-quota.json.cleanup';
+      if(existsSync(this.file+'.cleanup')){
+        const rows=JSON.parse(readFileSync(this.file+'.cleanup','utf8'));
+        if(!Array.isArray(rows))throw Error();
+        for(const row of rows){
+          if(!Array.isArray(row)||row.length!==2||!this.valid(row[0],row[1]))throw Error();
+          const [partition,dir]=row;
+          if(partition===this.binding?.partition&&dir===(this.binding?.chromeDirectory??null))continue;
+          // v1.34.0 wrote pairs without ownership markers. Keep them inert
+          // across queue rewrites, including records copied from another card.
+          if(!this.owned(partition,dir)){this.unverified.push([partition,dir]);continue;}
+          this.retired.set(partition,dir??undefined);
+        }
+      }
+    }catch{this.loginChoiceUnknown=record==='web-quota.json';this.damagedRecord=true;this.blocked=record==='web-quota.json'?'web-quota.json 損壞，請還原備份後重開':'web-quota.json.cleanup 損壞，請還原備份後重開';}
   }
+  blocked?:string;
+  private unverified:[string,string|null][]=[];
+  get cleanupWarning(){return this.unverified.length?'部分舊登入資料無法確認歸屬，已保留':undefined;}
+  damagedRecord=false;
+  private guard(){
+    if(this.blocked)throw new ProviderError('auth',this.blocked);
+    checkProfilePath(this.root);
+  }
+  private valid(partition:unknown,dir:unknown){
+    return typeof partition==='string'&&/^persist:pebble-claude-web-[a-f0-9-]{36}$/.test(partition)&&
+      (dir===null||typeof dir==='string'&&uuid.test(dir));
+  }
+  private marker(partition:string){return this.file+'.owner-'+partition.slice(-36);}
+  private owned(partition:string,dir?:string|null){
+    try{return readFileSync(this.marker(partition),'utf8')===JSON.stringify([path.resolve(this.root),partition,dir??null]);}catch{return false;}
+  }
+  retryCleanup(){this.guard();return this.track(this.clean());}
   private context(partition:string){
     const sess=session.fromPartition(partition,{cache:false});
     sess.setPermissionRequestHandler((_web,_permission,callback)=>callback(false));
@@ -42,7 +104,7 @@ export class ClaudeWebSession {
   // Imports only an encrypted transfer from Pebble's own explicit validation window.
   // It never reads another application's cookie database.
   async importValidation(file:string){
-    if(this.binding||this.signedOut)return 'already-bound';if(!existsSync(file))return 'missing-transfer';
+    if(this.blocked||this.binding||this.signedOut)return 'already-bound';if(!existsSync(file))return 'missing-transfer';
     const bytes=readFileSync(file);if(bytes.length>256*1024)return 'invalid-transfer';
     let transfer:any;try{transfer=JSON.parse(bytes.subarray(0,6).toString()==='DPAPI1'?(await sessionTransfer('unprotect',bytes.subarray(6))).toString('utf8'):safeStorage.decryptString(bytes));}catch{return 'decrypt-failed';}
     const cookies=Array.isArray(transfer)?transfer:transfer?.cookies;
@@ -56,9 +118,10 @@ export class ClaudeWebSession {
     await context.session.cookies.flushStore();
     this.active=context;this.save({version:1,partition:context.partition,org});return 'imported';
   }
-  get cleanupPending(){return this.retired.size>0;}
+  get cleanupPending(){return [...this.retired.keys()].some(key=>key!==this.pending?.partition&&key!==this.binding?.partition);}
   get account(){return this.binding&&{org:this.binding.org,identity:this.binding.identity};}
   async read():Promise<Reading>{
+    this.guard();
     if(this.closed)throw new ProviderError('network','Pebble 正在結束');
     if(!this.binding)throw new ProviderError('auth','請在獨立的 Claude 登入視窗登入');
     // Chrome may have ended by itself. Start it again instead of failing from then on.
@@ -71,13 +134,24 @@ export class ClaudeWebSession {
     if(!binding.identity)this.save({...binding,identity:reading.identityKey});
     return reading;
   }
+  private preparation=0;
+  private signingOut?:Promise<void>;
   async prepare(){
+    const request=++this.preparation;
+    if(this.signingOut)await this.signingOut.catch(()=>{});
+    if(request!==this.preparation||this.closed)return;
+    this.guard();
     if(this.pending){this.reopen();return;}
-    if(this.retired.size)await this.clean();
-    if(this.closed||this.pending)return;
-    const context=this.context('persist:pebble-claude-web-'+randomUUID());
-    if(this.useChrome){
-      const chromeDirectory=randomUUID(),chrome=new ClaudeChromeLogin(path.join(this.root,chromeDirectory,'chrome-login'));this.pending={...context,chrome,chromeDirectory};
+    if(this.retired.size){
+      try{await this.retryCleanup();}
+      catch{throw new ProviderError('network','舊登入資料清理失敗，請解除鎖定後重試');}
+    }
+    if(request!==this.preparation||this.closed||this.pending)return;
+    const partition='persist:pebble-claude-web-'+randomUUID(),chromeDirectory=this.useChrome?randomUUID():undefined;
+    this.queue({partition,chromeDirectory});
+    const context=this.context(partition);
+    if(chromeDirectory){
+      const chrome=new ClaudeChromeLogin(path.join(this.root,chromeDirectory,'chrome-login'));this.pending={...context,chrome,chromeDirectory};
       try{await chrome.start();}catch(error){if(this.pending?.chrome===chrome)await this.cancel();throw error;}return;
     }
     const win=new BrowserWindow({width:1000,height:760,title:this.text('Claude 網頁登入'),autoHideMenuBar:true,webPreferences:{partition:context.partition,sandbox:true,nodeIntegration:false,contextIsolation:true}});
@@ -124,40 +198,64 @@ export class ClaudeWebSession {
     const previous=this.active,old=this.binding;
     if(old)this.queue(old);
     this.save({version:1,partition:pending.partition,org,identity,...(pending.chromeDirectory?{chromeDirectory:pending.chromeDirectory}:{})});this.active=pending;this.pending=undefined;
-    if(pending.window&&!pending.window.isDestroyed())pending.window.close();await previous?.chrome?.close(true);await this.clean();
+    this.retired.delete(pending.partition);
+    if(pending.window&&!pending.window.isDestroyed())pending.window.close();
+    // The new binding is committed. Retiring the previous one must not undo sign-in.
+    try{this.persistQueue();}catch{/* On restart the active partition is excluded. */}
+    const retire=async()=>{await previous?.chrome?.close(true);await this.clean();};
+    if(old)void this.track(retire());
+
   }
   reopen(){if(this.pending?.chrome)void this.pending.chrome.focus();if(this.pending?.window&&!this.pending.window.isDestroyed()){this.pending.window.show();this.pending.window.focus();}}
   private retired=new Map<string,string|undefined>();
   private persistQueue(){
     checkProfilePath(this.root);
     const file=this.file+'.cleanup';
-    writeFileSync(file+'.tmp',JSON.stringify([...this.retired]),{mode:0o600});
+    writeFileSync(file+'.tmp',JSON.stringify([...this.unverified,...this.retired]),{mode:0o600});
     renameSync(file+'.tmp',file);
   }
   private queue(item:{partition:string;chromeDirectory?:string}){
+    this.guard();
+    if(!this.valid(item.partition,item.chromeDirectory??null))throw Error('Invalid login directory');
+    const marker=this.marker(item.partition);
+    if(!existsSync(marker))writeFileSync(marker,JSON.stringify([path.resolve(this.root),item.partition,item.chromeDirectory??null]),{mode:0o600,flag:'wx'});
+    if(!this.owned(item.partition,item.chromeDirectory))throw Error('Login owner mismatch');
     this.retired.set(item.partition,item.chromeDirectory);this.persistQueue();
   }
   private cleaning=Promise.resolve();
   private clean(){
     const work=this.cleaning.then(async()=>{
       for(const [partition,dir] of this.retired){
-        if(partition===this.binding?.partition||dir&&dir===this.binding?.chromeDirectory)continue;
+        this.guard();
+        if(partition===this.pending?.partition||partition===this.binding?.partition||dir&&dir===this.binding?.chromeDirectory)continue;
+        if(!this.owned(partition,dir)){
+          this.unverified.push([partition,dir??null]);
+          this.retired.delete(partition);
+          continue;
+        }
         if(dir)await deleteChromeProfile(path.join(this.root,dir,'chrome-login'));
         await session.fromPartition(partition).clearStorageData();
-        this.retired.delete(partition);this.persistQueue();
+        this.retired.delete(partition);
+        try{this.persistQueue();}catch(error){this.retired.set(partition,dir);throw error;}
+        try{unlinkSync(this.marker(partition));}catch{/* No login data in the marker. */}
       }
     });
     this.cleaning=work.catch(()=>{});return work;
   }
   cancel(){
+    ++this.preparation;
     const pending=this.pending;if(!pending)return;
-    this.pending=undefined;this.queue(pending);
+    this.pending=undefined;
+    if(!this.retired.has(pending.partition))this.queue(pending);
     if(pending.window&&!pending.window.isDestroyed())pending.window.close();
     return this.track((async()=>{await pending.chrome?.close(true);await this.clean();})());
   }
-  logout(){return this.track(this.signOut());}
+  logout(){
+    if(!this.signingOut)this.signingOut=this.track(this.signOut().finally(()=>{this.signingOut=undefined;}));
+    return this.signingOut;
+  }
   private async signOut(){
-    await this.cancel();const binding=this.binding,active=this.active;
+    this.guard();await this.cancel();const binding=this.binding,active=this.active;
     if(binding)this.queue(binding);
     this.binding=undefined;this.active=undefined;
     try{
@@ -170,5 +268,5 @@ export class ClaudeWebSession {
   // Quitting waits for every Chrome that is being closed.
   private closing=new Set<Promise<unknown>>();
   private track<T>(work:Promise<T>){const done=work.catch(()=>{}).finally(()=>this.closing.delete(done));this.closing.add(done);return work;}
-  async close(){this.closed=true;this.cancel();await Promise.all([...this.closing,this.starting?.close(false),this.active?.chrome?.close(false)]);}
+  async close(){this.closed=true;await this.cancel()?.catch(()=>{});await Promise.all([...this.closing,this.starting?.close(false),this.active?.chrome?.close(false)]);}
 }

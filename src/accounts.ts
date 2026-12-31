@@ -8,34 +8,51 @@ import {Connections} from './connections';
 import {Providers} from './providers';
 import {ProviderError,ProviderId,Reading,providerIds} from './model';
 type Profile={removing?:boolean;id:string;label:string;enabled:boolean;visible:boolean;reserve:number;window:string;limits?:unknown};
-type Service=Pick<Providers,'read'|'login'|'submitCode'|'cancelLogin'|'logout'|'close'>&Partial<Pick<Providers,'hello'>>;
+type Service={readonly bound?:boolean;readonly blocked?:string;readonly cleanupPending?:boolean;readonly cleanupWarning?:string;retryCleanup?():Promise<void>;cancelLogin(id:ProviderId):void|Promise<void>}&Pick<Providers,'read'|'login'|'submitCode'|'logout'|'close'>&Partial<Pick<Providers,'hello'>>;
 type Entry={profile:Profile;kind:ProviderId;service:Service;poller:Poller;connections:Connections;removed:boolean};
 const validId=(id:unknown):id is string=>typeof id==='string'&&/^(claude|codex|gemini)-account-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
 export const accountKind=(id:string)=>id.slice(0,id.indexOf('-')) as ProviderId;
 export class Accounts {
   private entries=new Map<string,Entry>();
   private file:string;
+  blocked?:string;
   constructor(private root:string,private factory:(directory:string,kind:ProviderId)=>Service,private open:(url:string)=>Promise<void>,private changed:()=>void,private focus:()=>void,private observed?:(id:string,reading:Reading,time:string)=>void){
-    checkProfilePath(root);mkdirSync(root,{recursive:true,mode:0o700});this.file=path.join(root,'accounts.json');
+    this.file=path.join(root,'accounts.json');
+    try{checkProfilePath(root);mkdirSync(root,{recursive:true,mode:0o700});}
+    catch{this.blocked='登入資料夾無法安全存取，請還原為非連結資料夾後重開';return;}
     let saved:any=[];try{saved=JSON.parse(readFileSync(this.file,'utf8'));}catch{}
     if(Array.isArray(saved))for(const raw of saved.slice(0,20)){
       if(!validId(raw?.id)||typeof raw.label!=='string'||!raw.label.trim()||raw.label.length>24||this.entries.has(raw.id))continue;
       this.attach({id:raw.id,label:raw.label,removing:raw.removing===true,enabled:!raw.removing&&raw.enabled!==false,visible:raw.visible!==false,reserve:typeof raw.reserve==='number'&&Number.isFinite(raw.reserve)&&raw.reserve>=0&&raw.reserve<=100?(raw.reserveDefaultsVersion!==3&&raw.reserve===5?10:raw.reserve):10,window:typeof raw.window==='string'?raw.window.slice(0,160):'',limits:raw.limits});
     }
   }
-  private directory(id:string){if(!validId(id))throw new ProviderError('auth','帳號不存在');const dir=path.resolve(this.root,id);if(path.dirname(dir)!==path.resolve(this.root))throw new ProviderError('auth','帳號不存在');checkProfilePath(dir);return dir;}
+  private directory(id:string){if(!validId(id))throw new ProviderError('auth','帳號不存在');const dir=path.resolve(this.root,id);if(path.dirname(dir)!==path.resolve(this.root))throw new ProviderError('auth','帳號不存在');return dir;}
   private attach(profile:Profile){
-    const dir=this.directory(profile.id);mkdirSync(dir,{recursive:true,mode:0o700});
-    const kind=accountKind(profile.id),service=this.factory(dir,kind);
+    const dir=this.directory(profile.id);
+    const kind=accountKind(profile.id);
+    let service:Service;
+    try{
+      checkProfilePath(dir);mkdirSync(dir,{recursive:true,mode:0o700});
+      service=this.factory(dir,kind);
+    }catch{
+      const blocked='登入資料夾無法安全存取，請還原為非連結資料夾後重開';
+      const reject=async()=>{throw new ProviderError('auth',blocked);};
+      service={blocked,read:reject,login:reject,logout:reject,cancelLogin(){},close(){},submitCode(){}};
+      profile.enabled=false;
+    }
     const poller=new Poller(id=>service.read(id),()=>{if(this.entries.has(profile.id)){this.save();this.changed();}},Date.now,(_id,reading,time)=>this.observed?.(profile.id,reading,time));
     if(kind!=='claude')poller.setMinimumInterval(kind,kind==='gemini'?900000:300000,false);
     else if(service instanceof Providers)poller.setMinimumInterval('claude',service.usesClaudeWeb?900000:600000);
     for(const id of providerIds)poller.states[id].enabled=id===kind&&profile.enabled;
     const limits:any=profile.limits;if(service instanceof Providers&&service.usesClaudeWeb&&limits?.claude?.source!=='claude-web-v1')poller.restoreRateLimits({});else poller.restoreRateLimits(limits);
-    const connections=new Connections(service,poller,this.open,()=>{if(this.entries.has(profile.id))this.changed();},this.focus);
+    const connections=new Connections(service,poller,this.open,()=>{if(this.entries.has(profile.id))this.changed();},this.focus,()=>{
+      if(profile.removing)return;
+      profile.enabled=true;poller.setEnabled(kind,true);this.save();
+    });
     this.entries.set(profile.id,{profile,kind,service,poller,connections,removed:false});
   }
   private save(){
+    if(this.blocked)return;
     checkProfilePath(this.root);
     const profiles=[...this.entries.values()].map(e=>{const limits:any=e.poller.rateLimits();if(limits.claude&&e.service instanceof Providers&&e.service.usesClaudeWeb)limits.claude.source='claude-web-v1';return{...e.profile,reserveDefaultsVersion:3,limits};});
     writeFileSync(this.file+'.tmp',JSON.stringify(profiles),{mode:0o600});renameSync(this.file+'.tmp',this.file);
@@ -44,6 +61,7 @@ export class Accounts {
   private entry(id:unknown){if(!this.has(id))throw new ProviderError('auth','帳號不存在');return this.entries.get(id)!;}
   add(raw:unknown,kind:unknown='claude'){
     if(!providerIds.includes(kind as ProviderId))throw new ProviderError('auth','無法新增帳號');
+    if(this.blocked)throw new ProviderError('auth',this.blocked);
     if(typeof raw!=='string'||!raw.trim()||raw.trim().length>24||/[\x00-\x1f]/.test(raw))throw new ProviderError('auth','請輸入 1 至 24 字的帳號名稱');
     if([...this.entries.values()].some(e=>e.profile.label===raw.trim()))throw new ProviderError('auth','帳號名稱已使用，請換個名稱');
     if(this.entries.size>=20)throw new ProviderError('auth','最多可新增 20 個獨立帳號');
@@ -59,7 +77,7 @@ export class Accounts {
   snapshot(){
     const accounts:any[]=[],providers:Record<string,unknown>={},auth:Record<string,unknown>={},enabled:Record<string,boolean>={},visible:Record<string,boolean>={},reservePercent:Record<string,number>={},paceWindows:Record<string,string>={};
     for(const e of this.entries.values()){
-      const p=e.profile;accounts.push({id:p.id,label:p.label,provider:e.kind,...(p.removing?{removing:true}:{}),...(e.service instanceof Providers&&e.service.claudeCleanupPending?{cleanupPending:true}:{})});providers[p.id]=e.poller.states[e.kind];auth[p.id]=e.connections.states[e.kind];
+      const p=e.profile;accounts.push({id:p.id,label:p.label,provider:e.kind,...(e.service instanceof Providers?{bound:e.service.claudeWebBound,blocked:e.service.claudeBlocked,damagedRecord:e.service.claudeDamagedRecord,cleanupWarning:e.service.claudeCleanupWarning}:{bound:e.service.bound,blocked:e.service.blocked,cleanupWarning:e.service.cleanupWarning}),...(p.removing?{removing:true}:{}),...((e.service instanceof Providers?e.service.claudeCleanupPending:e.service.cleanupPending)?{cleanupPending:true}:{})});providers[p.id]=e.poller.states[e.kind];auth[p.id]=e.connections.states[e.kind];
       enabled[p.id]=p.enabled;visible[p.id]=p.visible;reservePercent[p.id]=p.reserve;paceWindows[p.id]=p.window;
     }
     return {accounts,providers,auth,enabled,visible,reservePercent,paceWindows};
@@ -69,17 +87,30 @@ export class Accounts {
   async hello(id:string,cwd:string){const e=this.entry(id);if(e.kind!=='claude'||!e.profile.enabled||e.connections.states.claude?.pending||!e.service.hello)throw new ProviderError('auth','此帳號暫時無法執行 Hello');await e.service.hello(cwd);}
   refreshAccount(id:string){if(this.has(id)){const e=this.entry(id);return e.poller.refresh(e.kind,true);};}
   prepareLogin(id:unknown){const e=this.entry(id);if(e.profile.removing)return Promise.resolve();e.poller.identityChanged(e.kind);return e.kind==='claude'?e.connections.prepareClaude():this.login(id);}
-  continueLogin(id:unknown){const e=this.entry(id);if(e.profile.removing)return Promise.resolve();if(e.connections.states.claude?.phase!=='web_login')return;e.profile.enabled=true;e.poller.setEnabled('claude',true);this.save();return e.connections.continueClaude();}
-  login(id:unknown){const e=this.entry(id);if(e.profile.removing)return Promise.resolve();e.profile.enabled=true;e.poller.setEnabled(e.kind,true);this.save();return e.connections.login(e.kind);}
+  continueLogin(id:unknown){const e=this.entry(id);if(e.profile.removing)return Promise.resolve();if(e.connections.states.claude?.phase!=='web_login')return;return e.connections.continueClaude();}
+  login(id:unknown){const e=this.entry(id);if(e.profile.removing)return Promise.resolve();return e.connections.login(e.kind);}
   submit(id:unknown,code:unknown){const e=this.entry(id);e.connections.submitCode(e.kind,code);}
   reopen(id:unknown){const e=this.entry(id);return e.connections.reopen(e.kind);}
-  cancel(id:unknown){const e=this.entry(id);if(!e.connections.cancelPreparation())e.service.cancelLogin(e.kind);}
-  async logout(id:unknown){const e=this.entry(id);if(e.connections.states[e.kind]?.pending)throw new ProviderError('auth','請先取消或完成目前的登入');await e.service.logout(e.kind);e.profile.enabled=false;e.poller.setEnabled(e.kind,false);await e.poller.signedOut(e.kind);delete e.connections.states[e.kind];this.save();this.changed();}
+  cancel(id:unknown){const e=this.entry(id);if(e.connections.cancelWaiting(e.kind))return;return e.connections.cancelPreparation()?e.connections.cancellation:e.service.cancelLogin(e.kind);}
+  retryCleanup(id:unknown){const service=this.entry(id).service;if(service instanceof Providers)return service.retryClaudeCleanup();return service.retryCleanup?.();}
+  async logout(id:unknown){const e=this.entry(id);if(e.connections.states[e.kind]?.pending)throw new ProviderError('auth','請先取消或完成目前的登入');return e.connections.finishLogout(async()=>{
+      await e.service.logout(e.kind);
+      e.profile.enabled=false;e.poller.setEnabled(e.kind,false);await e.poller.signedOut(e.kind);
+      if(!e.connections.states[e.kind]?.pending)delete e.connections.states[e.kind];
+      this.save();this.changed();
+    },e.kind);
+  }
   async remove(id:unknown){
     const e=this.entry(id);
+    if(e.service.blocked)throw new ProviderError('auth',e.service.blocked);
+    if(e.service instanceof Providers&&e.service.claudeBlocked&&!e.service.claudeDamagedRecord)throw new ProviderError('auth',e.service.claudeBlocked);
     e.profile.removing=true;e.profile.enabled=false;this.save();
-    e.service.cancelLogin(e.kind);e.poller.setEnabled(e.kind,false);await e.poller.signedOut(e.kind);await e.service.close();
-    await rm(this.directory(e.profile.id),{recursive:true,force:true,maxRetries:10,retryDelay:200});
+    const preserveUnknown=e.service instanceof Providers&&!!e.service.claudeCleanupWarning;
+    await this.cancel(id);
+    if(preserveUnknown&&e.service instanceof Providers&&!e.service.claudeBlocked)await e.service.logout(e.kind);
+    e.poller.setEnabled(e.kind,false);await e.poller.signedOut(e.kind);await e.service.close();
+    const directory=this.directory(e.profile.id);checkProfilePath(directory);
+    if(!preserveUnknown)await rm(directory,{recursive:true,force:true,maxRetries:0});
     e.removed=true;this.entries.delete(e.profile.id);this.save();this.changed();
   }
   patch(patch:any){

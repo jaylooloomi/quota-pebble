@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('quota', {
   getState: () => ipcRenderer.invoke('get-state'),
   addAccount: (label:string,provider:string) => ipcRenderer.invoke('account-add',label,provider),
   renameAccount: (id:string,label:string) => ipcRenderer.invoke('account-rename',id,label),
+  retryCleanup: (id:string) => ipcRenderer.invoke('retry-cleanup',id),
   removeAccount: (id:string) => ipcRenderer.invoke('account-remove',id),
   expand: (value: boolean) => ipcRenderer.invoke('expand', value),
   antigravityAccount: (action: 'switch'|'disconnect') => ipcRenderer.invoke('antigravity-account',action),

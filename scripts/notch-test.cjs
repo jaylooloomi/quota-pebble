@@ -1,8 +1,54 @@
+// Install diagnostics in the test main process before creating a renderer.
+if(process.versions.electron){
+  if(!process.argv.includes('--test-mode')||!process.env.QUOTA_TEST_DATA)throw Error('Test isolation required');
+  const {app}=require('electron'),fs=require('node:fs'),path=require('node:path');
+  const name=process.env.QUOTA_NOTCH_LOG;
+  if(!/^\d+-\d+\.jsonl$/.test(name))throw Error('Missing diagnostics');
+  const record=(event,details)=>fs.appendFileSync(path.join('test-results','notch-diagnostics',name),JSON.stringify({event,...details})+'\n');
+  global.notchFailures=[];
+  const gone=({type,reason,exitCode})=>{global.notchFailures.push({type,reason,exitCode});record('process-gone',{type,reason,exitCode});};
+  app.on('render-process-gone',(_event,_contents,details)=>gone(details));
+  app.on('child-process-gone',(_event,details)=>gone(details));
+  process.on('exit',exitCode=>record('main-exit',{exitCode}));
+  record('listening',{});
+  app.getVersion=()=>require('../package.json').version;
+  require('../dist/main');
+  return;
+}
 const { _electron: electron } = require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pebble-notch-'));
- const launch=()=>electron.launch({args:['.','--demo','--test-mode','--test-notch'],env:{...process.env,QUOTA_TEST_DATA:dir}});
+ const evidence=path.join('test-results','notch-diagnostics');
+ fs.mkdirSync(evidence,{recursive:true});
+ const log=path.join(evidence,Date.now()+'-'+process.pid+'.jsonl'),started=Date.now();
+ let peakCpu=0,previous=os.cpus(),recent=[];
+ const record=(event,extra={})=>fs.appendFileSync(log,JSON.stringify({event,elapsedMs:Date.now()-started,peakCpu,recent,...extra})+'\n');
+ const sampling=setInterval(()=>{
+   const current=os.cpus();let total=0,idle=0;
+   current.forEach(({times},i)=>{
+     const before=previous[i]?.times;if(!before)return;
+     for(const key of Object.keys(times))total+=times[key]-before[key];
+     idle+=times.idle-before.idle;
+   });
+   previous=current;
+   const cpu=total>0?Math.round(100*(1-idle/total)):null;
+   peakCpu=Math.max(peakCpu,cpu||0);
+   recent.push({cpu,freeMiB:Math.round(os.freemem()/1048576)});recent=recent.slice(-5);
+ },1000);
+ sampling.unref();
+ record('start');
+ const launch=async()=>{
+   let instance;
+   try{instance=await electron.launch({args:[__filename,'--demo','--test-mode','--test-notch'],env:{...process.env,QUOTA_TEST_DATA:dir,QUOTA_NOTCH_LOG:path.basename(log)}});}
+   catch(error){
+     const exit=String(error.message).match(/exitCode=(-?\d+|null), signal=([A-Z]+|null)/);
+     record('launch-failed',{exitCode:exit?.[1]??null,signal:exit?.[2]??null});
+     throw error;
+   }
+   instance.process().once('exit',(exitCode,signal)=>record('electron-exit',{exitCode,signal}));
+   return instance;
+ };
  let app=await launch();
  const ready=async()=>{
    // Clicks before the first render are lost, and a real pointer over the window would collapse the panel.
@@ -12,8 +58,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  let page;
  try{
  page=await app.firstWindow();const errors=[];
+ page.on('crash',()=>record('renderer-crash'));
  page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
  await ready();
+ if(process.argv.includes('--startup-only')){record('startup-only');console.log('Startup only, no notch regression run');return;}
  await app.evaluate(({ipcMain})=>{
    ipcMain.removeHandler('weather');
    ipcMain.handle('weather',(_,city)=>{
@@ -30,7 +78,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.evaluate(()=>window.quota.settings({locale:'en'}));
  await page.waitForSelector('#notch');await page.waitForTimeout(450);
  const shot=async name=>{const image=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(dir,name+'.png'),Buffer.from(image,'base64'));};
- console.log(dir);
+ record('ready');
  // The compact notch is only as wide as its content: no empty middle, equal ends.
  const snug=()=>page.evaluate(()=>{const n=document.getElementById('notch').getBoundingClientRect(),p=document.querySelector('#notch .peek').getBoundingClientRect(),kids=[...document.querySelector('#notch .peek').children].filter(x=>x.getClientRects().length).map(x=>x.getBoundingClientRect());
    return [Math.abs(n.width-p.width-52)<=2,kids.every((r,i)=>!i||r.left-kids[i-1].right<=16)];});
@@ -376,12 +424,29 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await cdp.send('Emulation.clearDeviceMetricsOverride');await push({liveCoverage:false});await show({locale:'en'});await page.waitForTimeout(400);
  // Re-enter while the width transition is still running, before the ordinary settled cycles.
  await expand();await page.waitForTimeout(450);
+ // Observe both class changes in the renderer. Playwright round trips can outlast
+ // the 360 ms transition on a busy host, even when the pointer arrived in time.
+ await page.evaluate(()=>{
+   const notch=document.getElementById('notch');
+   window.reentry=null;
+   let folded=false;
+   const observer=new MutationObserver(()=>{
+     if(notch.classList.contains('away')){
+       if(!folded){
+         folded=true;
+         window.dispatchEvent(new MouseEvent('mousemove',{clientX:390,clientY:4}));
+       }
+     }else if(folded){
+       observer.disconnect();
+       window.reentry=notch.getAnimations().some(a=>a.transitionProperty==='width');
+       notch.querySelector('.peek').click();
+     }
+   });
+   observer.observe(notch,{attributes:true,attributeFilter:['class']});
+ });
  await page.locator('#notch .fold').click();
- await page.waitForSelector('#notch.away',{state:'attached'});
- await move(390,4);
- await page.waitForFunction(()=>!document.getElementById('notch').classList.contains('away'));
- assert.ok(await page.evaluate(()=>document.getElementById('notch').getAnimations().some(a=>a.transitionProperty==='width')));
- await page.evaluate(()=>document.querySelector('#notch .peek').click());
+ await page.waitForFunction(()=>window.reentry!==null);
+ assert.equal(await page.evaluate(()=>window.reentry),true,'re-entry during width transition');
  assert.equal(await wide(),1);assert.equal(await board.isVisible(),true);
  for(let i=0;i<30;i++){
    await page.mouse.move(2,312);await page.waitForFunction(()=>document.getElementById('notch').classList.contains('away'),null,{timeout:1000});
@@ -545,6 +610,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await app.close();
  app=await launch();
  page=await app.firstWindow();
+ page.on('crash',()=>record('renderer-crash'));
  page.setDefaultTimeout(5000);
  page.on('pageerror',e=>errors.push(e.message));
  await ready();await page.waitForSelector('#notch');
@@ -560,5 +626,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.click('#notch-mode');await page.waitForSelector('#toggle');
  assert.equal((await page.evaluate(()=>window.quota.getState())).settings.notch,false);
  assert.deepEqual(errors,[]);console.log('Notch checks passed');
- }finally{await app.close();}
-})().catch(e=>{console.error(e);process.exitCode=1});
+ record('pass');
+ }catch(error){
+   const line=Number(error.stack?.match(/notch-test\.cjs:(\d+)/)?.[1]||0);
+   const failures=await app.evaluate(()=>global.notchFailures).catch(()=>[]);
+   record('failure',{line,failures,kind:error.name});
+   throw new Error('Notch '+error.name+' at line '+line);
+ }finally{clearInterval(sampling);await app.close();}
+})().catch(e=>{console.error(/^Notch \w+ at line \d+$/.test(e.message)?e.message:'Notch test failed');process.exitCode=1});

@@ -580,3 +580,9 @@ html:not([lang="zh-TW"]) .bar .mini-value.unknown,html:not([lang="zh-TW"]) .bar 
 html[lang="ja"] .view-tabs button{font-size:10px;gap:4px;padding:0 3px}
 
 .feed-source .feed-toggle{flex:0 0 32px;border:0;padding:0;-webkit-app-region:no-drag}.feed-source .feed-toggle:disabled{opacity:.5;cursor:default}
+
+#notch.single .card.alone .trend-change-card{margin-top:5px}
+.account-actions>.cleanup-note{grid-column:1/-1;grid-row:4;white-space:normal;overflow-wrap:anywhere;color:#f5a67d;font-size:11px;line-height:1.5}
+.cleanup-note p{margin:3px 0}
+.group-limit.warning .group-track span{background:#e9a467}
+.group-limit.danger .group-track span{background:#e16b74}
