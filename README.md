@@ -11,7 +11,7 @@
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.35.0/Quota.Pebble.1.35.0.Windows.x64.exe">Download for Windows x64 · v1.35.0</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.36.0/Quota.Pebble.1.36.0.Windows.x64.exe">Download for Windows x64 · v1.36.0</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><img src="docs/readme-notch/hero-en.jpg" alt="The small notch at the top of the screen shows the time and the quota of Claude, Codex and Antigravity; below it the open notch shows six accounts" width="100%"><br><sub>Windows app screenshots with demo data · illustrated background</sub></p>
 
@@ -44,7 +44,7 @@ The official `codex` and `agy` commands keep each added Codex and Antigravity si
 
 ## Get started
 
-1. Download the [Windows x64 portable EXE (v1.35.0)](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.35.0/Quota.Pebble.1.35.0.Windows.x64.exe) and run it. For macOS, the [v1.16.10 release](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10) provides ZIPs for Apple silicon and Intel Macs.
+1. Download the [Windows x64 portable EXE (v1.36.0)](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.36.0/Quota.Pebble.1.36.0.Windows.x64.exe) and run it. For macOS, the [v1.16.10 release](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10) provides ZIPs for Apple silicon and Intel Macs.
 2. Open **Accounts** and connect the services you use. Pebble can reuse a verified Claude Code sign-in. To connect an additional Claude account or set up a web fallback, sign in through the dedicated Google Chrome window. Pebble closes it after detecting sign-in and then verifies your account and organization and syncs quota. If the window stays open, close it manually to continue.
 3. Open **Quota** for usage and reset times, **Pacing** for a suggested budget, or **Tasks** for activity.
 
