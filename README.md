@@ -11,7 +11,7 @@
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.34.1/Quota.Pebble.1.34.1.Windows.x64.exe">Download for Windows x64 · v1.34.1</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.35.0/Quota.Pebble.1.35.0.Windows.x64.exe">Download for Windows x64 · v1.35.0</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><img src="docs/readme-notch/quota-en.png" alt="Top notch showing the remaining quota of six Claude, Codex and Antigravity accounts" width="784"><br><sub>Windows app screenshot · demo data</sub></p>
 
@@ -24,7 +24,7 @@
 
 ### Windows top notch
 
-In Windows v1.34.1, turn on **Settings → Top notch**. The notch hides behind a thin light at the top center of the screen. Rest the pointer there to show the time and the remaining quota of each service. Hover for the account name and quota. Several accounts of one service rotate in sync with the compact island. Click to open the quota overview. The expanded notch holds everything: quotas, trends and pacing, accounts, tasks, messages, weather and settings. Fold it back with the button on the right, or move the pointer away. A new message slides down for eight seconds; click it for the latest messages. With several monitors, choose one under **Show notch on**. The floating island remains the default.
+In Windows v1.35.0, turn on **Settings → Top notch**. The notch hides behind a thin light at the top center of the screen. Rest the pointer there to show the time and the remaining quota of each service. Hover for the account name and quota. Several accounts of one service rotate in sync with the compact island. Click to open the quota overview. The expanded notch holds everything: quotas, trends and pacing, accounts, tasks, messages, weather and settings. Fold it back with the button on the right, or move the pointer away. A new message slides down for eight seconds; click it for the latest messages. With several monitors, choose one under **Show notch on**. The floating island remains the default.
 
 Weather requests send the selected city's coordinates to Open-Meteo. Searching for a city, or showing it in another language, sends its name or place ID. The app does not request your device location.
 
@@ -44,7 +44,7 @@ The official `codex` and `agy` commands keep each added Codex and Antigravity si
 
 ## Get started
 
-1. Download the [Windows x64 portable EXE (v1.34.1)](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.34.1/Quota.Pebble.1.34.1.Windows.x64.exe) and run it. For macOS, the [v1.16.10 release](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10) provides ZIPs for Apple silicon and Intel Macs.
+1. Download the [Windows x64 portable EXE (v1.35.0)](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.35.0/Quota.Pebble.1.35.0.Windows.x64.exe) and run it. For macOS, the [v1.16.10 release](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10) provides ZIPs for Apple silicon and Intel Macs.
 2. Open **Accounts** and connect the services you use. Pebble can reuse a verified Claude Code sign-in. To connect an additional Claude account or set up a web fallback, sign in through the dedicated Google Chrome window. Pebble closes it after detecting sign-in and then verifies your account and organization and syncs quota. If the window stays open, close it manually to continue.
 3. Open **Quota** for usage and reset times, **Pacing** for a suggested budget, or **Tasks** for activity.
 

@@ -68,7 +68,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
      if(city.language)return [{id:7,name:{'zh-TW':'倫敦',ja:'ロンドン',ko:'런던'}[city.language]??'London',latitude:51,longitude:0}];
      if(city.latitude===35.68)return null;
      const hours=Array.from({length:24},(_,i)=>'2026-05-11T'+String(i).padStart(2,'0')+':00');
-     return {data:{current:{time:hours[11],temperature_2m:10,apparent_temperature:11,relative_humidity_2m:83,wind_speed_10m:7,weather_code:0,is_day:1},
+     // Paris is already in the next day, half an hour after the forecast's last midnight.
+     return {data:{...(Math.round(city.latitude)===49?{utc_offset_seconds:Math.round((Date.parse('2026-05-12T00:30:00Z')-Date.now())/1000)}:{}),current:{time:hours[11],temperature_2m:10,apparent_temperature:11,relative_humidity_2m:83,wind_speed_10m:7,weather_code:0,is_day:1},
        hourly:{time:hours,temperature_2m:hours.map((_,i)=>i),weather_code:hours.map(()=>0)},
        daily:{time:[11,12,13,14].map(n=>'2026-05-'+n),temperature_2m_max:[14,15,17,18],temperature_2m_min:[5,6,7,9],weather_code:[0,0,1,3]}}};
    });
@@ -396,6 +397,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    [['Gemini · 5 小時','99%'],['Gemini · 每週','98%'],['Claude／GPT · 5 小時','–'],['Claude／GPT · 每週','0%']]);
  assert.match(await board.locator('[data-provider=gemini] .idle').getAttribute('title'),/每週額度用完/);
  assert.equal(await page.locator('.compact-provider.gemini .account-count').textContent(),'1/2');await shot('antigravity-lines');
+ assert.equal(await page.evaluate(id=>cardNodes[id].hidden,added[1]),true,'the floating panel shows it once too');
+ // With four services the reset times stay, also when one of them needs two lines.
+ for(const locale of ['ko','zh-TW']){
+   await show({locale,visible:{[added[2]]:false,[added[3]]:false,[added[4]]:false}});const f=await fits();
+   assert.deepEqual([f.over,f.bar<=2,f.rows,f.inside],[[],true,true,true],'four '+locale);
+   assert.equal(await board.locator('.service').count(),4);assert.equal(await board.locator('.window small').first().isVisible(),true);
+ }
+ await shot('antigravity-four');
+ await show({pacing:true});assert.equal(await board.locator('[data-provider=gemini] .more').textContent(),'+1');
+ await show({pacing:false,visible:{[added[2]]:true,[added[3]]:true,[added[4]]:true}});
  await tab('accounts').click();const copyCard=page.locator('#cards .card[data-provider="'+added[1]+'"]');
  assert.equal(await copyCard.locator('.status-label').textContent(),'重複帳號');assert.match(await copyCard.locator('.connection-status').getAttribute('title'),/和 Antigravity 是同一個帳號/);
  assert.equal(await copyCard.locator('.remove-account').isVisible(),true);await shot('accounts-copy');await tab('quota').click();
@@ -435,6 +446,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await sizes.send('Emulation.clearDeviceMetricsOverride');await sizes.detach();
  await show({locale:'en'});await page.locator('.places button').nth(1).click();
  await page.getByText('Tokyo · Offline').waitFor();
+ assert.ok(await page.locator('#notch .weather-board').evaluate(n=>{const range=document.createRange();range.selectNodeContents(n);const text=range.getBoundingClientRect(),box=n.getBoundingClientRect();return Math.abs(text.left-box.left-(box.right-text.right))<4;}),'the offline message is centred');
+ await page.locator('.places button').nth(2).click();await page.getByText('Paris · 11:00').waitFor();
+ assert.equal(await page.locator('#notch .date time').textContent(),'12');
+ assert.deepEqual(await page.locator('#notch .days>div').evaluateAll(rows=>rows.map(r=>r.classList.contains('today')&&r.getAttribute('aria-current')==='date')),[false,true,false,false]);
  await page.locator('.places button').last().click();await page.fill('#notch .sky input','London');await page.press('#notch .sky input','Enter');await page.click('#notch .sky form div button');
  await page.getByText('London · 11:00').waitFor();
  // City names follow the language, also those the user added.

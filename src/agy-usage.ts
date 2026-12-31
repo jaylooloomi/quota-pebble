@@ -124,11 +124,11 @@ export async function checkAgyVersion(command: AgyCommand, timeout = 5000) {
 /** The same for every login to one Google account. Only this fingerprint is kept, not the address. */
 export const googleAccountKey = (email: string) => createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
 const STATUS_VERSION = [1, 6, 4]; // The oldest version seen to answer this instead of starting a sign-in.
-async function signedInAccount(command: AgyCommand, version: number[], timeout: number): Promise<{ accountKey?: string }> {
-  if ((version.map((n, i) => n - STATUS_VERSION[i]!).find(n => n) ?? 0) < 0) return {};
+async function signedInAccount(command: AgyCommand, version: number[], timeout: number): Promise<string | undefined> {
+  if ((version.map((n, i) => n - STATUS_VERSION[i]!).find(n => n) ?? 0) < 0) return undefined;
   const status = await run(command, ['login', '--status'], timeout, false).catch(() => null);
   const email = status?.code === 0 && status.stdout.match(/^Signed in as (\S+@\S+)/m)?.[1];
-  return email ? { accountKey: googleAccountKey(email) } : {};
+  return email ? googleAccountKey(email) : undefined;
 }
 export class AgyUsage {
   private stopped = false;
@@ -142,6 +142,8 @@ export class AgyUsage {
     const wait = this.limitedUntil - Date.now();
     if (wait > 0) throw new ProviderError('rate_limit', '服務暫時限制查詢頻率，等待後將自動重試', wait);
     const version = await checkAgyVersion(command, Math.min(5000, this.timeout));
+    // Asked before and after, so that a switch in between never gives one account the other's quota.
+    const account = () => signedInAccount(command, version, Math.min(5000, this.timeout)), before = await account();
     const result = await run(command, ['usage', '--output-format', 'json'], this.timeout), answer = envelope(result.stdout);
     // The question must never reach a model. If it did, never ask again in this session.
     if (answer?.num_turns > 0 || answer?.conversation_id || answer?.denied_actions?.length) { this.stopped = true; return null; }
@@ -153,6 +155,6 @@ export class AgyUsage {
     const groups = answer.command.data?.groups;
     const reading = parse({ groups: Array.isArray(groups) ? groups.map((group: any) => ({ displayName: group?.name, buckets: Array.isArray(group?.buckets) ? group.buckets.map((b: any) => ({
       bucketId: b?.id, displayName: b?.name, window: b?.window, remainingFraction: b?.remaining_fraction, resetTime: b?.reset_time, disabled: b?.disabled })) : [] })) : [] });
-    return { ...reading, ...await signedInAccount(command, version, Math.min(5000, this.timeout)) };
+    return before && before === await account() ? { ...reading, accountKey: before } : reading;
   }
 }

@@ -287,7 +287,7 @@ function renderCard(id){
   if(disconnected)card.querySelector('.status-label').textContent='已中斷連接';
   // The account page keeps the copy, so that it can be switched or removed.
   const original=!auth?.pending&&state.duplicates?.[id];card.classList.toggle('duplicate',!!original);
-  if(original)card.querySelector('.status-label').textContent='重複帳號';
+  if(original&&s.status==='ready'&&!expired)card.querySelector('.status-label').textContent='重複帳號';
   card.querySelector('.connection-status').title=original?`和 ${original==='gemini'?'Antigravity':names[original]} 是同一個帳號，額度頁只顯示一次`:'管理帳號連接';
   const updated=card.querySelector('.updated');updated.textContent=elapsed(s.updatedAt);updated.title=s.error??(s.updatedAt?new Date(s.updatedAt).toLocaleString():'尚未同步');
   const container=card.querySelector('.quota-windows');container.replaceChildren();container.classList.toggle('single',windows.length===1);container.classList.toggle('many',windows.length>2);container.hidden=!windows.length;
@@ -494,7 +494,7 @@ function render(next){
   for(const input of document.querySelectorAll('[data-enable]'))input.checked=state.settings.enabled[input.dataset.enable];
   ids.forEach(renderCard);
   window.UsageTrends.update(state,cardNodes,{visible:!settingsOpen&&!quotaDetailsOpen&&!activeDetail&&currentView==='quota',open:()=>{paceDetailsProvider=null;quotaDetailsOpen=false;activeDetail=null;render(state);},resize:()=>render(state)});
-  for(const id of ids){const visible=state.settings.visible?.[id]!==false;cardNodes[id].hidden=!visible;const compact=document.querySelector(`.compact-provider[data-provider="${id}"]`);if(compact)compact.hidden=!visible;}
+  for(const id of ids){const visible=state.settings.visible?.[id]!==false,copy=currentView==='quota'&&activeDetail!==id&&!state.auth[id]?.pending&&!!state.duplicates?.[id];cardNodes[id].hidden=!visible||copy;const compact=document.querySelector(`.compact-provider[data-provider="${id}"]`);if(compact)compact.hidden=!visible;}
   const extraSettings=$('extra-account-settings');extraSettings.replaceChildren();
   for(const account of state.accounts??[]){const label=document.createElement('label'),name=document.createElement('span');name.textContent=account.label;name.setAttribute('data-localized-text','');const input=document.createElement('input');input.type='checkbox';input.setAttribute('role','switch');input.checked=state.settings.visible[account.id]!==false;input.addEventListener('change',()=>api.settings({visible:{[account.id]:input.checked}}));label.append(name,input);extraSettings.append(label);}
   renderCompactAccounts();

@@ -91,3 +91,12 @@ test('one Codex account is known by its address and workspace together',async()=
   assert.equal(await key(login('personal'),{'account/read':offline()}),one,'the backup route agrees');
   assert.notEqual(await key(login('team')),one);assert.equal(await key(null),undefined);
 });
+test('a sign-in elsewhere restarts the app-server, so a quota never gets another workspace',async()=>{
+  const login=id=>JSON.stringify({tokens:{access_token:'x',account_id:id}}),{home,usage}=setup({auth:JSON.parse(login('personal'))});
+  const file=path.join(home,'auth.json');let served=null,closed=0,during=()=>{};
+  usage.rpc={call:async method=>{served??=JSON.parse(fs.readFileSync(file)).tokens.account_id;during();return method==='account/read'?account:limits;},close:()=>{closed++;served=null;}};
+  const first=(await usage.read()).accountKey;assert.ok(first);assert.equal((await usage.read()).accountKey,first);assert.equal(closed,0);
+  fs.writeFileSync(file,login('team'));assert.notEqual((await usage.read()).accountKey,first);assert.deepEqual([closed,served],[1,'team']);
+  during=()=>fs.writeFileSync(file,login('personal'));assert.equal((await usage.read()).accountKey,undefined,'changed while reading');
+  usage.rpc.keepAlive=true;during=()=>{};await usage.read();assert.equal(closed,1,'a waiting sign-in is left alone');
+});

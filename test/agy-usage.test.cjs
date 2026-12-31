@@ -118,6 +118,8 @@ test('agy and the app name one Google account alike, and keep only its fingerpri
   const key=async email=>(await agy('ok',undefined,{AGY_EMAIL:email}).read()).accountKey;
   const [one,same,other,none]=await Promise.all([key('Person@example.test'),key('person@example.test'),key('other@example.test'),agy('ok').read()]);
   assert.match(one,/^[0-9a-f]{64}$/);assert.equal(same,one);assert.notEqual(other,one);
+  const mark=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'agy-')),'mark');
+  assert.equal((await agy('ok',undefined,{AGY_EMAIL:'person@example.test',SWITCH_FILE:mark}).read()).accountKey,undefined,'switched while reading');
   assert.equal(none.accountKey,undefined);assert.equal(none.windows.length>0,true);
   assert.equal((await new Antigravity(...app({value:'person@example.test'})).read()).accountKey,one);
 });

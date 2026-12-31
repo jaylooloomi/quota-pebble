@@ -130,7 +130,10 @@
  let cityDate=null;
  function showDate(){
    const box=board.querySelector('.date');if(!box||!cityDate)return;
-   const date=cityDate();if(box.dataset.date===date)return;
+   const date=cityDate();
+   // The marked row follows the same midnight as the large date.
+   board.querySelectorAll('.days>div').forEach(row=>{const on=row.dataset.day===date;row.classList.toggle('today',on);on?row.setAttribute('aria-current','date'):row.removeAttribute('aria-current');});
+   if(box.dataset.date===date)return;
    box.dataset.date=date;const day=new Date(date+'T12:00'),part=options=>day.toLocaleDateString(locale,options);
    box.replaceChildren();node(box,'span',part({month:'long'}));node(box,'time',String(day.getDate())).dateTime=date;node(box,'span',part({weekday:'long'}));
  }
@@ -162,13 +165,14 @@
    const highs=d.temperature_2m_max.slice(0,4),lows=d.temperature_2m_min.slice(0,4),known=[...highs,...lows].filter(Number.isFinite),low=Math.min(...known),span=Math.max(...known)-low||1;
    d.time.slice(0,4).forEach((date,i)=>{
      const row=node(days,'div','');node(row,'span',new Date(date+'T12:00').toLocaleDateString(locale,{weekday:'short'}));
-     if(date===c.time.slice(0,10)){row.className='today';row.setAttribute('aria-current','date');}
+     row.dataset.day=date;
      icon(row,sky(d.weather_code[i]));node(row,'small',deg(lows[i]));
      // Where this day lies between the coldest and the warmest of these days.
      const range=node(node(row,'i',''),'u','');
      if(Number.isFinite(lows[i])&&Number.isFinite(highs[i])){range.style.left=(lows[i]-low)/span*100+'%';range.style.right=100-(highs[i]-low)/span*100+'%';}
      node(row,'b',deg(highs[i]));
    });
+   showDate();
  }
  const clock=q('.peek time');
  function tick(){
@@ -271,14 +275,14 @@
      const all=s.enabled&&!expired?shownWindows(s):[],{w:paced,p}=paceData(id,all);
      const groupName=group=>group==='Claude and GPT models'?'Claude／GPT':group==='Gemini Models'?'Gemini':group;
      const label=w=>translate(w.group?groupName(w.group)+' · '+w.label.split(' · ').at(-1):QuotaPresentation.windowLabel(w.label));
-     const lines=NotchPanel.groupLines(all),picked=lines?all:NotchPanel.pickWindows(id,all,paced);
+     const pacing=!!state.settings.pacing&&!!p,lines=pacing?null:NotchPanel.groupLines(all),picked=lines?all:NotchPanel.pickWindows(id,all,paced);
      const shown=w=>({label:label(w),value:percent(w)+'%',tone:tone(w),reset:NotchPanel.resetText(w.resetsAt,locale),at:NotchPanel.resetTime(w.resetsAt,locale),left:translate(countdown(w.resetsAt))});
      // agy turns the 5-hour limit off once the weekly one is used up.
      const missing=(line,period)=>{const why=line.week?.usedPercent>=100?say.weekUsed:say.notReported;return {label:translate(groupName(line.group)+' · '+period),value:'–',tone:'idle',reset:why,at:'',left:''};};
-     const pacing=!!state.settings.pacing&&!!p;
+
      return {id,base:baseId(id),name:id==='gemini'?(state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'):names[id],
        ok:s.enabled&&s.status==='ready'&&!expired,status:cardNodes[id].querySelector('.status-label').textContent,plan:s.reading?.plan??'',more:all.length-picked.length,busy:s.enabled&&s.status==='loading',
-       lines:lines&&!pacing?lines.length:1,
+       lines:lines?lines.length:1,
        windows:lines?lines.flatMap(line=>[line.short?shown(line.short):missing(line,'5 小時'),line.week?shown(line.week):missing(line,'每週')]):picked.map(shown),
        unlimited:NotchPanel.noShortLimit(id,picked)?{label:translate('5 小時'),width:state.settings.remaining?'100%':'0%'}:null,
        title:all.map(w=>label(w)+' · '+percent(w)+'%').join('\n'),
@@ -290,7 +294,7 @@
    shownServices=key;
    // The board grows with the number of services.
    const rows=items.reduce((sum,item)=>sum+item.lines,0);
-   q('.quota-board').classList.toggle('tight',rows>4);q('.quota-board').style.setProperty('--rows',rows);
+   q('.quota-board').classList.toggle('tight',items.length>4||rows>6);q('.quota-board').style.setProperty('--rows',rows);
    q('.quota-board').replaceChildren(...items.map(item=>{
      const card=document.createElement('article'),head=node(card,'header',''),logo=document.createElement('img');
      card.className='service'+(item.ok?'':' dim');card.dataset.provider=item.id;card.title=item.title;card.style.setProperty('--lines',item.lines);
