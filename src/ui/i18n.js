@@ -109,6 +109,7 @@
     ['同步詳情','Sync details','同期の詳細','동기화 상세'],['部分失敗','Some failed','一部失敗','일부 실패'],['限流期間仍會遵守服務冷卻時間。','Provider cooldowns still apply during rate limits.','制限中はサービスの待機時間を守ります。','요청 제한 중에는 서비스 대기 시간을 준수합니다.'],
     ['本次工作階段','Current session','現在のセッション','현재 세션'],['每週 · 所有模型','Weekly · All models','週間・全モデル','주간 · 모든 모델'],['模型專屬','Model-specific','モデル別','모델별'],
     ['配額','Quota','利用枠','할당량'],['帳號','Accounts','アカウント','계정'],['配額與帳號','Quota and accounts','利用枠とアカウント','할당량 및 계정'],
+    ['重新登入','Sign in again','再ログイン','다시 로그인'],['本機登入','This PC','この PC','이 PC'],['獨立登入','Own sign-in','個別ログイン','별도 로그인'],['Chrome 登入','Chrome sign-in','Chrome ログイン','Chrome 로그인'],['更多操作','More actions','その他の操作','추가 작업'],
     ['切換帳號','Switch account','アカウント切替','계정 전환'],['登入帳號','Sign in','ログイン','로그인'],['登出','Sign out','ログアウト','로그아웃'],
     ['確認登出','Confirm sign out','ログアウトを確認','로그아웃 확인'],['取消','Cancel','キャンセル','취소'],
     ['登出也會影響本機官方 CLI，確定繼續？','Signing out also affects the local official CLI. Continue?','ローカルの公式 CLI もログアウトします。続行しますか？','로컬 공식 CLI도 로그아웃됩니다. 계속할까요?'],

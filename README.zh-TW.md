@@ -13,7 +13,7 @@
 
 <p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW">產品首頁</a> · <a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW#preview">互動預覽</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.35.0/Quota.Pebble.1.35.0.Windows.x64.exe">下載 Windows x64 · v1.35.0</a> · <a href="README.md">English</a></p>
 
-<p align="center"><img src="docs/readme-notch/quota-zh-TW.png" alt="頂部劉海同時顯示六組 Claude、Codex 和 Antigravity 帳號的剩餘額度" width="784"><br><sub>Windows 實際截圖 · 展示資料</sub></p>
+<p align="center"><img src="docs/readme-notch/hero-zh-TW.jpg" alt="螢幕頂部的小劉海顯示時間與 Claude、Codex、Antigravity 額度，下方是展開後的六組帳號" width="100%"><br><sub>Windows 實際截圖 · 展示資料 · 背景為插圖</sub></p>
 
 ## 能做什麼
 
@@ -24,7 +24,7 @@
 
 ### Windows 頂部劉海
 
-在 Windows v1.35.0 開啟 **設定 → 頂部劉海**。劉海平常會隱藏，只在螢幕頂部中央留一條亮線；將游標停在那裡就會顯示時間與各服務的剩餘額度。停留可查看帳號名稱和額度，同一服務的多組帳號會與收合小島同步輪播。點一下先看額度總覽，趨勢與配速、帳號、任務、訊息、天氣和設定都在裡面。按右側的收合按鈕，或將游標移開，就會收回。有多個螢幕時，可在 **劉海顯示在** 選擇要放在哪個螢幕。預設仍是浮動小島。
+在 Windows 開啟 **設定 → 頂部劉海**。劉海平常會隱藏，只在螢幕頂部中央留一條亮線；將游標停在那裡就會顯示時間與各服務的剩餘額度。停留可查看帳號名稱和額度，同一服務的多組帳號會與收合小島同步輪播。點一下先看額度總覽，趨勢與配速、帳號、任務、訊息、天氣和設定都在裡面。按右側的收合按鈕，或將游標移開，就會收回。新訊息會在劉海下方掛出氣泡 8 秒，點一下開啟原文。有多個螢幕時，可在 **劉海顯示在** 選擇要放在哪個螢幕。預設仍是浮動小島。
 
 天氣查詢會將所選城市的座標傳送至 Open-Meteo，搜尋城市或切換語言時會傳送地名或地點編號。程式不會自動讀取裝置位置。
 
@@ -32,13 +32,13 @@
 
 ### 多組帳號
 
-Claude、Codex 和 Antigravity 都能新增多組帳號，合計最多 20 組，額度同時顯示，不必切換。Antigravity 會分兩行顯示 Gemini 與 Claude／GPT 的額度。若兩組登入其實是同一個帳號，額度頁只顯示一次，並在帳號頁標示「重複帳號」，方便切換或移除。
+Claude、Codex 和 Antigravity 都能新增多組帳號，合計最多 20 組，額度同時顯示，不必切換。Antigravity 會分兩行顯示 Gemini 與 Claude／GPT 的額度；Claude 會在同一列顯示 Fable 等單一模型的每週額度。若兩組登入其實是同一個帳號，額度頁只顯示一次，並在帳號頁標示「重複帳號」，方便切換或移除。
 
 <p align="center"><img src="docs/readme-notch/add-account-zh-TW.png" width="650" alt="新增帳號時選擇 Claude、Codex 或 Antigravity"></p>
 
 1. 到「帳號」按 **新增帳號**，選擇服務並取名。
 2. 在瀏覽器登入。Codex 會自動完成；Antigravity 需將網頁上的授權碼貼回 Pebble。
-3. 額度會出現在「額度」頁，可重新命名、登出或移除，不影響其他帳號。
+3. 額度會出現在「額度」頁，可重新命名、重新登入或移除，不影響其他帳號；頂部劉海的這些操作在「⋯」裡。
 
 每組新增的 Codex 與 Antigravity 登入由官方 `codex`、`agy` 指令存放在 Pebble 資料夾內各自獨立的子資料夾，不會讀取或更改你原本的登入。登入檔未另外加密，請勿分享該資料夾。Antigravity 需要 `agy` 1.5.22 以上。
 

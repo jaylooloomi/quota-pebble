@@ -59,3 +59,8 @@ test('pacing keeps selected windows separate and defaults to all-model weekly ra
   assert.equal(paceWindow([{id:'a-weekly',usedPercent:5},{id:'b-weekly',usedPercent:20}]).id,'b-weekly');
   assert.equal(paceWindow([{id:'session',usedPercent:12}]).id,'session');assert.equal(paceWindow([]),null);
 });
+test('pace shows the chosen limit first and every other weekly one after it',()=>{
+  const {paceWindows}=require('../src/ui/presentation'),[five,all,fable]=['five_hour','seven_day','seven_day_fable'].map(id=>({id,label:id,usedPercent:1}));
+  assert.deepEqual(paceWindows([five,all,fable],all),[all,fable]);assert.deepEqual(paceWindows([five,all,fable],fable),[fable,all]);
+  assert.deepEqual(paceWindows([five,all],five),[five,all]);assert.deepEqual(paceWindows([five],null),[]);
+});

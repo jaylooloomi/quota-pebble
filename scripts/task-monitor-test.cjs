@@ -15,7 +15,7 @@ const {_electron}=require('playwright'),assert=require('node:assert/strict'),fs=
     await app.evaluate(({BrowserWindow})=>{const web=BrowserWindow.getAllWindows()[0].webContents;global.taskFixtureSend=web.send.bind(web);web.send=(channel,...args)=>{if(channel==='state'&&!args[0]?.__taskFixture)return;return global.taskFixtureSend(channel,...args);};});
     const data=await page.evaluate(()=>quota.getState());assert.equal(data.tasks.peak.count,1,'real local scan updates persisted running peak');data.__taskFixture=true;data.tasks.rows.push({id:'unsafe',title:'<img src=x onerror="window.HACKED=1">',project:'D:/'+('long project ').repeat(35),status:'unknown',source:'remote',host:'<img src=x onerror=alert(1)> Very long remote host '.repeat(15),confirmedAt:null});
     await app.evaluate(({BrowserWindow},data)=>BrowserWindow.getAllWindows()[0].webContents.send('state',data),data);
-    assert.equal(await page.locator('#task-panel img:not(.task-provider-icon)').count(),0);assert.equal(await page.evaluate(()=>window.HACKED),undefined);
+    assert.equal(await page.locator('#task-panel img:not(.task-provider-icon):not(.task-source-logo)').count(),0);assert.equal(await page.evaluate(()=>window.HACKED),undefined);
     for(const locale of ['zh-TW','en','ja','ko']){
       data.settings.locale=locale;await app.evaluate(({BrowserWindow},data)=>BrowserWindow.getAllWindows()[0].webContents.send('state',data),data);await page.waitForTimeout(100);
       assert.equal(await page.locator('#tab-tasks svg use').getAttribute('href'),'#i-tasks',locale+' task icon survives translation');

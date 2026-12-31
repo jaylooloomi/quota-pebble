@@ -6,7 +6,8 @@
  root.id='notch';root.hidden=true;
  root.innerHTML=`
  <svg class="rim" width="100%" height="100%"><path/></svg>
- <button class="peek" data-localized-text><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="tasks"></span><span class="quotas"></span><span class="news" aria-live="polite"><span class="from"></span><b></b><span class="count"></span></span></button>
+ <button class="peek" data-localized-text><span class="cat" aria-hidden="true"><canvas width="144" height="144"></canvas></span><time><span></span><span></span></time><span class="tasks"></span><span class="quotas"></span><span class="news"></span></button>
+ <button class="bubble" data-localized-text aria-live="polite" inert><span class="from"></span><time></time><b></b><small></small></button>
  <section class="forecast">
  <nav data-localized-text><div class="pages" role="tablist">${['quota','accounts','tasks','messages','weather'].map(name=>`<button data-page="${name}" role="tab" id="notch-tab-${name}" aria-controls="${name==='quota'?'notch-quota':name==='weather'?'notch-weather':'island'}"></button>`).join('')}</div>
  <span class="tasks"></span>
@@ -275,26 +276,29 @@
      const all=s.enabled&&!expired?shownWindows(s):[],{w:paced,p}=paceData(id,all);
      const groupName=group=>group==='Claude and GPT models'?'Claude／GPT':group==='Gemini Models'?'Gemini':group;
      const label=w=>translate(w.group?groupName(w.group)+' · '+w.label.split(' · ').at(-1):QuotaPresentation.windowLabel(w.label));
-     const pacing=!!state.settings.pacing&&!!p,lines=pacing?null:NotchPanel.groupLines(all),picked=lines?all:NotchPanel.pickWindows(id,all,paced);
+     // Every weekly limit has a pace bar of its own, with the same reserve.
+     const paces=state.settings.pacing&&p?QuotaPresentation.paceWindows(all,paced).map(w=>({w,p:w===paced?p:QuotaPresentation.pacing(w,state.settings.reservePercent?.[id]??10)})).filter(x=>x.p):[];
+     const basis=(w,p)=>label(w)+' · '+say.reserve+' '+paceNumber(p.reserve)+'%';
+     const lines=NotchPanel.groupLines(all),models=NotchPanel.modelLines(id,all),picked=lines?all:models?[models.short,...models.weeks]:NotchPanel.pickWindows(id,all,paced);
      const shown=w=>({label:label(w),value:percent(w)+'%',tone:tone(w),reset:NotchPanel.resetText(w.resetsAt,locale),at:NotchPanel.resetTime(w.resetsAt,locale),left:translate(countdown(w.resetsAt))});
      // agy turns the 5-hour limit off once the weekly one is used up.
      const missing=(line,period)=>{const why=line.week?.usedPercent>=100?say.weekUsed:say.notReported;return {label:translate(groupName(line.group)+' · '+period),value:'–',tone:'idle',reset:why,at:'',left:''};};
 
      return {id,base:baseId(id),name:id==='gemini'?(state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'):names[id],
-       ok:s.enabled&&s.status==='ready'&&!expired,status:cardNodes[id].querySelector('.status-label').textContent,plan:s.reading?.plan??'',more:all.length-picked.length,busy:s.enabled&&s.status==='loading',
-       lines:lines?lines.length:1,
+       ok:s.enabled&&s.status==='ready'&&!expired,status:cardNodes[id].querySelector('.status-label').textContent,plan:s.reading?.plan??'',more:all.filter(w=>paces.length?!paces.some(x=>x.w===w):!picked.includes(w)).length,busy:s.enabled&&s.status==='loading',
+       lines:paces.length?paces.length:lines?lines.length:models?models.weeks.length:1,stacked:!!models&&!paces.length,
        windows:lines?lines.flatMap(line=>[line.short?shown(line.short):missing(line,'5 小時'),line.week?shown(line.week):missing(line,'每週')]):picked.map(shown),
        unlimited:NotchPanel.noShortLimit(id,picked)?{label:translate('5 小時'),width:state.settings.remaining?'100%':'0%'}:null,
        title:all.map(w=>label(w)+' · '+percent(w)+'%').join('\n'),
-       advice:p?say[p.unit]+' '+paceNumber(p.allowance)+'%':'',basis:p?label(paced)+' · '+say.reserve+' '+paceNumber(p.reserve)+'%':'',
-       pace:pacing?{...p,left:paceNumber(p.remaining)+'%'}:null};
+       advice:p?say[p.unit]+' '+paceNumber(p.allowance)+'%':'',basis:p?basis(paced,p):'',
+       paces:paces.map(({w,p})=>({...p,left:paceNumber(p.remaining)+'%',basis:basis(w,p)}))};
    });
    const key=JSON.stringify([items,locale]);
    if(key===shownServices)return;
    shownServices=key;
    // The board grows with the number of services.
    const rows=items.reduce((sum,item)=>sum+item.lines,0);
-   q('.quota-board').classList.toggle('tight',items.length>4||rows>6);q('.quota-board').style.setProperty('--rows',rows);
+   q('.quota-board').classList.toggle('tight',items.length>4||rows>8);q('.quota-board').style.setProperty('--rows',rows);
    q('.quota-board').replaceChildren(...items.map(item=>{
      const card=document.createElement('article'),head=node(card,'header',''),logo=document.createElement('img');
      card.className='service'+(item.ok?'':' dim');card.dataset.provider=item.id;card.title=item.title;card.style.setProperty('--lines',item.lines);
@@ -305,13 +309,14 @@
      if(item.plan){const tier=node(name,'span',item.plan);tier.className='tier';tier.title=item.plan;}
      const line=node(head,'p',item.status);line.className=item.ok?'state':'note';line.title=item.status;
      if(item.ok&&item.advice){const advice=node(head,'p',item.advice);advice.className='advice';advice.title=item.basis;}
-     const area=node(card,'div','');area.className='windows';
-     if(item.pace){
-       const row=node(area,'div','');row.className='window pace';row.title=item.basis;
-       node(row,'span',item.basis);node(row,'b',item.pace.left);
-       const bar=node(row,'div','');bar.className='pace-bar';fillPaceBar(bar,item.pace);
+     const area=node(card,'div','');area.className='windows'+(item.stacked?' stacked':'');
+     if(item.paces.length)item.paces.forEach((pace,i)=>{
+       const row=node(area,'div','');row.className='window pace';row.title=pace.basis;
+       node(row,'span',pace.basis);node(row,'b',pace.left);
+       const bar=node(row,'div','');bar.className='pace-bar';fillPaceBar(bar,pace);
+       if(i<item.paces.length-1)return;
        const more=node(row,'button',translate('配速詳情 ›'));more.className='link';more.onclick=()=>cardNodes[item.id].querySelector('.pace-link').click();
-     }else{if(item.unlimited){
+     });else{if(item.unlimited){
        const row=node(area,'div','');row.className='window unlimited';row.title=say.noShortLimit;
        node(row,'span',item.unlimited.label);
        const sign=node(row,'b','');sign.setAttribute('role','img');sign.setAttribute('aria-label',say.noLimit);sign.innerHTML='<svg><use href="#i-infinity"/></svg>';
@@ -374,7 +379,7 @@
  function change(value){
    clearTimeout(timer);
    if(open===value)return;
-   open=value;if(open&&note)endNote(true);q('.peek').inert=open||!shown;root.classList.toggle('wide',open);sheet.inert=!open;wakeCat();
+   open=value;if(open&&note)endNote(true);if(!open)for(const menu of root.querySelectorAll(':popover-open'))menu.hidePopover();q('.peek').inert=open||!shown;root.classList.toggle('wide',open);sheet.inert=!open;wakeCat();
    if(!open){form.hidden=true;if(root.contains(document.activeElement))document.activeElement.blur();}
    fit();
  }
@@ -409,15 +414,16 @@
    shown=value;wakeCat();root.classList.toggle('away',!shown);q('.peek').inert=open||!shown;take();
  }
  function rest(){ask(false);if(!note){present(false);setTimeout(()=>{if(state)news(state);},500);}}
- // New messages slide down with the cat for eight seconds, several at once as one, and wait while the pointer rests on them.
+ // New messages hang below the notch in a bubble for eight seconds, several at once as one, and wait while the pointer rests on them.
  function runNote(){note.since=Date.now();clearTimeout(noteTimer);noteTimer=setTimeout(()=>endNote(true),note.left);}
  function pauseNote(){clearTimeout(noteTimer);note.left=Math.max(1500,note.left-(Date.now()-note.since));}
  function endNote(seen){
-   const ids=note.ids;note=undefined;clearTimeout(noteTimer);
+   const ids=note.ids;note=undefined;clearTimeout(noteTimer);bubble.inert=true;
    if(!open&&!near)present(false);
    setTimeout(()=>{if(!note)root.classList.remove('telling');},near?0:300); // Keep the text while it slides out.
    if(seen)api.petMessagesSeen(ids);
  }
+ const bubble=q('.bubble'),bubbleWords={'zh-TW':[n=>n+' 則新訊息','點一下開啟原文'],en:[n=>n===1?'1 new message':n+' new messages','Click to open the article'],ja:[n=>'新着 '+n+'件','クリックで記事を開く'],ko:[n=>'새 메시지 '+n+'개','클릭하여 원문 열기']};
  function news(state){
    const all=state.petMessages?.items??[];
    if(note){if(!active||state.notchCovered||!all.some(m=>note.ids.includes(m.id)))endNote(false);return;}
@@ -427,21 +433,31 @@
    // The preview was asked for; anything else waits for the pointer, for tasks that need the user and for full screen.
    const asked=all.some(m=>!m.sourceId),busy=near||state.tasks?.liveCoverage&&state.tasks.counts?.waiting>0;
    if(state.paused||state.notchCovered||document.hidden||busy&&!asked)return;
-   const message=all.at(-1),box=q('.news');
-   box.children[0].textContent=message.source.replace(/^www\./,'');box.children[1].textContent=box.title=message.title;box.children[2].textContent=all.length>1?'+'+(all.length-1):'';
-   note={ids:all.map(m=>m.id),left:8000};near=false;clearTimeout(timer);
+   const message=all.at(-1),linked=!!message.link,say=bubbleWords[locale]??bubbleWords.en;
+   const [from,time,title,hint]=bubble.children,minutes=Math.max(0,Math.round((Date.now()-message.time)/60000)),ago=new Intl.RelativeTimeFormat(locale,{numeric:'auto',style:'short'});
+   q('.news').textContent=say[0](all.length);
+   from.textContent=message.source.replace(/^www\./,'');title.textContent=bubble.title=message.title;hint.textContent=linked?say[1]:'';
+   time.textContent=!message.time?'':minutes<1?ago.format(0,'second'):minutes<60?ago.format(-minutes,'minute'):minutes<1440?ago.format(-Math.round(minutes/60),'hour'):ago.format(-Math.round(minutes/1440),'day');
+   note={ids:all.map(m=>m.id),left:8000,link:linked?message.id:undefined};near=false;clearTimeout(timer);bubble.inert=false;
    root.classList.add('telling');present(true);runNote();
  }
  function track(x,y){
    if(!active)return;
    const center=innerWidth/2;
    // Use the resting place, because the notch may still be sliding in.
-   pointer(Math.abs(x-center)<=130&&y>=0&&y<14||shown&&rim.isPointInFill(new DOMPoint(x-center+root.offsetWidth/2,y)));
+   // The way down to the bubble belongs to it, so the pointer can cross the gap.
+   const onBubble=note&&shown&&y>=root.offsetHeight-12&&y<=bubble.offsetTop+bubble.offsetHeight&&Math.abs(x-center)<=bubble.offsetWidth/2;
+   pointer(Math.abs(x-center)<=130&&y>=0&&y<14||onBubble||shown&&rim.isPointInFill(new DOMPoint(x-center+root.offsetWidth/2,y)));
  }
  api.onNotchPointer(point=>point?track(point.x,point.y):pointer(false));
  window.addEventListener('mousemove',e=>track(e.clientX,e.clientY));
  document.documentElement.addEventListener('mouseleave',()=>pointer(false));
  sheet.inert=true;
+ bubble.onclick=()=>{
+   if(!note)return;
+   if(note.link===undefined){setPage('messages');ask(true);return;}
+   api.feedOpen(note.link);near=false;endNote(true);take();
+ };
  q('.peek').onclick=()=>{
    if(note){setPage('messages');ask(true);return;}
    // A sign-in that waits for the user comes back as it was.

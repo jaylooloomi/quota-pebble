@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {pickWindows,groupLines,noShortLimit,text,resetText,resetTime,taskSummary}=require('../src/ui/notch-panel');
+const {pickWindows,groupLines,modelLines,noShortLimit,text,resetText,resetTime,taskSummary}=require('../src/ui/notch-panel');
 const w=(id,usedPercent,more)=>({id,label:id,usedPercent,resetsAt:null,...more}),ids=list=>list.map(x=>x.id);
 test('the quota page shows the same windows as the panel card, two at most',()=>{
   assert.deepEqual(ids(pickWindows('claude',[w('five_hour',10),w('seven_day',20),w('seven_day_opus',90)])),['five_hour','seven_day']);
@@ -59,6 +59,12 @@ test('Claude shows the selected model limit even when exhausted',()=>{
     assert.deepEqual(ids(pickWindows(id,limits,limits[2])),['five_hour','seven_day_opus']);
     assert.deepEqual(ids(pickWindows(id,limits,limits[1])),['five_hour','seven_day']);
   }
+});
+test('Claude shows every weekly model limit beside its 5-hour limit',()=>{
+  const short=w('five_hour',1),week=w('seven_day',2),fable=w('seven_day_fable',3),opus=w('seven_day_opus',4);
+  for(const id of ['claude','claude-account-x'])assert.deepEqual(modelLines(id,[fable,short,week,opus]),{short,weeks:[week,fable,opus]});
+  for(const list of [[],[short,week],[short,fable],[week,fable],[short,week,fable,w('other',5)]])assert.equal(modelLines('claude',list),null);
+  assert.equal(modelLines('codex',[short,week,fable]),null);
 });
 test('Antigravity gets one line per quota, 5 hours before the week',()=>{
   const g=(id,group,period)=>w(id,1,{group,label:group+' · '+period});

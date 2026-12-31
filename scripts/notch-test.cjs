@@ -293,7 +293,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const claudeRow=board.locator('.service[data-provider=claude]');
  assert.match(await claudeRow.locator('.window').last().innerText(),/Opus.*\s+0%/);
  assert.match(await claudeRow.locator('.advice').innerText(),/ 0%$/);
- await page.screenshot({path:path.join(dir,'quota-440-opus.png')});
+ assert.equal(await claudeRow.locator('.more').count(),0,'no click is needed to see a model limit');
+ for(const width of [440,784]){
+   await narrow.send('Emulation.setDeviceMetricsOverride',{width,height:680,deviceScaleFactor:1,mobile:false});await page.waitForTimeout(450);
+   for(const locale of ['en','ja','ko','zh-TW']){
+     await show({locale});await page.screenshot({path:path.join(dir,'claude-models-'+width+'-'+locale+'.png')});
+     const boxes=await claudeRow.evaluate(n=>[...n.querySelectorAll('.window')].map(x=>{const r=x.getBoundingClientRect(),c=n.getBoundingClientRect();return {left:Math.round(r.left),top:r.top,bottom:r.bottom,inside:r.top>=c.top-.5&&r.bottom<=c.bottom+.5,cut:[...x.querySelectorAll('span')].some(s=>s.offsetWidth&&s.scrollWidth>s.clientWidth)};}));
+     assert.equal(boxes.length,3);assert.ok(boxes.every(b=>b.inside&&!b.cut),width+locale+JSON.stringify(boxes));
+     assert.ok(boxes[1].left===boxes[2].left&&boxes[0].left<boxes[1].left&&boxes[2].top>=boxes[1].bottom-1,'weekly limits stack beside the 5-hour one');
+   }
+ }
  await app.evaluate(()=>{for(const w of global.testProviders.claude.reading.windows)w.resetsAt=new Date(Date.now()-1000).toISOString();});
  await show({paceWindows:{claude:'seven_day_opus'}});
  for(const value of await claudeRow.locator('.window').allInnerTexts())assert.match(value,/100%/);
@@ -405,16 +414,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    assert.equal(await board.locator('.service').count(),4);assert.equal(await board.locator('.window small').first().isVisible(),true);
  }
  await shot('antigravity-four');
- await show({pacing:true});assert.equal(await board.locator('[data-provider=gemini] .more').textContent(),'+1');
+ await show({pacing:true});assert.equal(await board.locator('[data-provider=gemini] .more').textContent(),'+1','the 5-hour limit has no pace bar, so the row says it is there');
+ assert.deepEqual(await board.locator('[data-provider=gemini] .pace>span').allTextContents(),['Claude／GPT · 每週 · 保留 0%','Gemini · 每週 · 保留 10%']);
+ for(const locale of ['en','ja','ko','zh-TW']){await show({locale});const f=await fits();assert.deepEqual([f.over,f.bar<=2,f.rows,f.inside],[[],true,true,true],'pace lines '+locale);}
+ await shot('pace-lines');
  await show({pacing:false,visible:{[added[2]]:true,[added[3]]:true,[added[4]]:true}});
  await tab('accounts').click();const copyCard=page.locator('#cards .card[data-provider="'+added[1]+'"]');
  assert.equal(await copyCard.locator('.status-label').textContent(),'重複帳號');assert.match(await copyCard.locator('.connection-status').getAttribute('title'),/和 Antigravity 是同一個帳號/);
- assert.equal(await copyCard.locator('.remove-account').isVisible(),true);await shot('accounts-copy');await tab('quota').click();
+ assert.equal(await copyCard.locator('.remove-account').isVisible(),false,'seldom used actions wait in the menu');await shot('accounts-copy');
+ // One menu per account, inside the notch: the same press opens and closes it.
+ await copyCard.locator('.account-more').click();assert.equal(await copyCard.locator('.remove-account').isVisible(),true);assert.equal(await copyCard.locator('.account-logout').isVisible(),false,'removing covers signing out');
+ assert.equal(await copyCard.locator('.account-menu').evaluate(n=>{const a=n.getBoundingClientRect(),b=document.getElementById('island').getBoundingClientRect();return a.left>=b.left&&a.right<=b.right&&a.top>=b.top&&a.bottom<=b.bottom;}),true,'the menu stays inside');
+ await shot('accounts-menu');await copyCard.locator('.account-more').click();assert.equal(await copyCard.locator('.remove-account').isVisible(),false);
+ await copyCard.locator('.account-more').click();await page.keyboard.press('Escape');assert.equal(await copyCard.locator('.account-menu').isVisible(),false);assert.equal(await page.locator('#notch.wide').count(),1,'Escape closes only the menu');
+ await copyCard.locator('.account-more').click();await copyCard.locator('.rename-account').click();assert.equal(await copyCard.locator('.account-menu').isVisible(),false);assert.equal(await copyCard.locator('.rename-input').isVisible(),true);await shot('accounts-rename');await copyCard.locator('.rename-editor button').last().click();
+ for(const locale of ['en','ja','ko','zh-TW']){await show({locale});assert.deepEqual(await page.locator('#notch .grouped .card:not([hidden]),#notch .account-group').evaluateAll(all=>all.filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.textContent)),[],locale+': an account row fits');if(locale!=='zh-TW')await shot('accounts-'+locale);}
+ await tab('quota').click();
  await app.evaluate(()=>{global.testProviders=undefined;global.testRoot=undefined;});await show({locale:'zh-TW'});
  // A long name stays clear of the buttons beside it.
  for(const [i,name] of ['Antigravity 個人','Personal account no. 1','很長很長的工作帳號名稱測試'].entries())assert.equal((await page.evaluate(([id,name])=>window.quota.renameAccount(id,name),[added[i],name])).ok,true);
  await tab('accounts').click();await page.waitForTimeout(430);await shot('accounts-long');
- assert.deepEqual(await page.locator('#notch .card').evaluateAll(cards=>cards.filter(c=>{const a=c.querySelector('h2').getBoundingClientRect();return [...c.querySelectorAll('.account-actions>button')].map(b=>b.getBoundingClientRect()).some(b=>b.width&&a.right>b.left&&a.left<b.right&&a.bottom>b.top&&a.top<b.bottom);}).map(c=>c.querySelector('h2').textContent)),[]);
+ assert.deepEqual(await page.locator('#notch .card').evaluateAll(cards=>cards.filter(c=>{const a=c.querySelector('h2').getBoundingClientRect();return [...c.querySelectorAll('.account-usage,.account-actions button')].map(b=>b.getBoundingClientRect()).some(b=>b.width&&a.right>b.left&&a.left<b.right&&a.bottom>b.top&&a.top<b.bottom);}).map(c=>c.querySelector('h2').textContent)),[]);
  await tab('quota').click();
  for(const id of added)await page.evaluate(id=>window.quota.removeAccount(id),id);
  await show({locale:'en'});assert.equal(await board.locator('.service').count(),3);
@@ -545,6 +565,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
      await (name==='settings'?page.click('#notch #settings-toggle'):tab(name).click());await page.waitForSelector('#notch '+content);await page.waitForTimeout(430);
      const r=await room();places.add(r.fold);assert.deepEqual([r.scroll,r.wide,r.inside,await old()],[0,0,true,[]],locale+' '+name);
      if(name!=='settings')assert.equal(await tab(name).getAttribute('aria-selected'),'true');
+     if(name==='settings')assert.equal(await page.locator('#notch .floating-only').evaluateAll(all=>all.length>0&&all.every(n=>!n.offsetParent)),true,'the notch lists only what it uses');
      if(locale==='zh-TW')await shot('page-'+name);
    }
    await page.click('#notch #settings-toggle');
@@ -563,6 +584,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await page.locator('#notch .service[data-provider=codex] .grip').focus();await page.keyboard.press('Alt+ArrowUp');
  await page.waitForFunction(()=>document.querySelector('#notch .service').dataset.provider==='codex');
  assert.equal((await page.evaluate(()=>window.quota.getState())).settings.order[0],'codex');await show({order:['claude','codex','gemini']});
+ // Where tasks come from is one line of dots; a reason is a tooltip, never a code on the page.
+ await app.evaluate(()=>{global.testTasks={liveCoverage:true,counts:{running:1,waiting:0,idle:2},rows:[],connection:'local',localSource:{available:true},remote:{enabled:true,connected:true,error:'PARTIAL_HOSTS',hosts:[{name:'Desk',state:'ready'},{name:'Laptop',state:'offline',error:'OFFLINE'}]},native:{claude:{available:true,count:1},antigravity:{available:false,count:0}},claudeRemote:{available:false,profiles:[{label:'Claude',error:'HTTP_401',count:0}]},antigravityRemote:{available:false,error:'HELPER_FAILED',hosts:[]}};});
+ await tab('tasks').click();for(const locale of ['en','ja','ko','zh-TW']){await show({locale});await page.waitForTimeout(80);
+   assert.deepEqual(await page.locator('.task-source-strip [data-state]').evaluateAll(all=>all.map(n=>n.dataset.state)),['on','on','on','problem','off','problem'],locale);
+   assert.equal(await page.locator('#task-panel').evaluate(n=>/HTTP_401|HELPER_FAILED/.test(n.innerText)),false);assert.match(await page.locator('.task-source-strip [data-state=problem]').first().getAttribute('title'),/HTTP_401/);}
+ assert.match(await page.locator('.task-source-strip [data-state]').nth(1).getAttribute('title'),/Laptop: OFFLINE/);
+ await app.evaluate(({ipcMain})=>{ipcMain.removeHandler('task-diagnostics-copy');ipcMain.handle('task-diagnostics-copy',()=>{global.copied=(global.copied??0)+1;return {ok:true};});});
+ await page.click('.task-source-strip');await page.locator('.task-source-copied',{hasText:'已複製'}).waitFor();assert.equal(await app.evaluate(()=>global.copied),1);await page.waitForFunction(()=>!document.querySelector('.task-source-copied').textContent);
+ await shot('tasks-sources');await app.evaluate(()=>{global.testTasks=undefined;});await tab('quota').click();
  // Typing keeps the notch open when the pointer leaves; without it the notch closes.
  await page.click('#notch .add');await page.waitForSelector('#account-label');
  // Every service can be chosen, in every language, and the choice decides what is added.
@@ -570,8 +600,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    await show({locale});assert.equal(await page.locator('#add-account-form').evaluate(n=>[n,...n.querySelectorAll('.account-kind *')].every(x=>x.tagName==='INPUT'||x.scrollWidth<=x.clientWidth+1)),true,locale);
  }
  for(const kind of ['codex','gemini']){
-   if(await page.locator('#add-account-form').isHidden())await page.click('#add-account-toggle');
-   await page.locator('.account-kind label',{hasText:kind==='codex'?'Codex':'Antigravity'}).click();await shot('add-account-'+kind);
+   if(await page.locator('#add-account-form').isHidden())await page.click('.account-group[data-kind='+kind+'] .add-to-group');
+   else await page.locator('.account-kind label',{hasText:kind==='codex'?'Codex':'Antigravity'}).click();
+   assert.equal(await page.locator('#add-account-form [name=provider]:checked').inputValue(),kind);await shot('add-account-'+kind);
    await page.fill('#account-label','工作 '+kind);await page.press('#account-label','Enter');
    await page.waitForFunction(kind=>activeDetail?.startsWith(kind+'-account-'),kind);
    const id=await page.evaluate(()=>activeDetail);assert.equal(await page.locator('#notch .card[data-provider="'+id+'"] .provider-icon img').getAttribute('src'),'icons/'+kind+'.svg');
@@ -579,7 +610,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    const card=page.locator('#notch .card[data-provider="'+id+'"]');assert.equal(await card.locator('.auth-code').isVisible(),true);assert.equal(await card.locator('.cancel-login').isVisible(),true);await page.waitForTimeout(430);await shot('sign-in-'+kind);
    await app.evaluate(()=>{global.testAuth=undefined;});await page.evaluate(id=>window.quota.removeAccount(id),id);await page.evaluate(()=>{activeDetail=null;});await show({locale:'zh-TW'});
  }
- await page.click('#add-account-toggle');
+ await page.click('.account-group[data-kind=claude] .add-to-group');
  if(await page.evaluate(()=>document.hasFocus())){await move(2,670);await page.waitForTimeout(500);assert.equal(await wide(),1,'typing keeps it open');}
  // Tab on to the button beside it: the keyboard keeps it open as well.
  if(await page.evaluate(()=>document.hasFocus())){await page.keyboard.press('Tab');await page.waitForTimeout(500);assert.equal(await wide(),1,'the keyboard keeps it open');}
@@ -606,13 +637,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  await tab('messages').click();await page.locator('#feed-recent p').waitFor();
  const pending=()=>page.evaluate(async()=>(await window.quota.getState()).petMessages.items.length);
  await page.click('#feed-preview');await page.waitForSelector('#notch.telling:not(.away):not(.wide)');const began=Date.now();
- assert.deepEqual(await page.locator('#notch .news').evaluate(n=>[...n.children].map(x=>x.textContent)),['Quota Pebble','Hello 👋','']);
- assert.equal(await page.locator('#notch .peek time').isVisible(),false);await page.waitForTimeout(500);await shot('message');
+ const bubble=page.locator('#notch .bubble'),said=()=>bubble.evaluate(n=>[...n.children].map(x=>x.textContent));
+ assert.deepEqual((await said()).filter((_,i)=>i!==1),['Quota Pebble','Hello 👋','']);assert.equal(await page.locator('#notch .news').textContent(),'1 則新訊息');
+ assert.equal(await page.locator('#notch .quotas').isVisible(),false);await page.waitForTimeout(600);await shot('message');
  await page.waitForSelector('#notch.away',{state:'attached',timeout:10000});assert.ok(Date.now()-began>7000&&Date.now()-began<9500,'eight seconds');
- await page.waitForFunction(()=>!document.getElementById('notch').classList.contains('telling'));assert.equal(await pending(),0);
+ await page.waitForFunction(()=>!document.getElementById('notch').classList.contains('telling'));assert.equal(await pending(),0);assert.equal(await bubble.isVisible(),false);
  // Several at once are one message; a task that waits for the user and full screen come first.
  // The fixture replaces what the main process sends, so an ordinary update cannot wipe it.
- const article=(id,title,linked=true)=>({id,title,source:'www.nasa.gov',sourceId:'s',time:Date.now()-(+id+1)*3000000,linked});
+ const article=(id,title,linked=true)=>({id,title,source:'www.nasa.gov',sourceId:'s',time:Date.now()-(+id+1)*3000000,linked,...(linked?{link:'https://example.com/'+id}:{})});
  const feed=async(items,recent=[],{waiting=0,covered=false}={})=>{
    await app.evaluate((_,[items,recent,waiting,covered])=>{global.testTasks={liveCoverage:true,counts:{waiting,running:0}};global.testRoot={petMessages:{muted:false,overflow:0,sources:[],items,recent},notchCovered:covered};},[items,recent,waiting,covered]);
    await show({remaining:true});return page.locator('#notch').evaluate(n=>n.classList.contains('telling')&&!n.classList.contains('away'));
@@ -620,9 +652,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const two=[article('0','First'),article('1','A long headline about a rocket that goes on and on, past the end of the compact notch and further')];
  assert.equal(await feed(two,[],{waiting:1}),false);assert.equal(await feed(two,[],{covered:true}),false);
  assert.equal(await feed(two),true);await page.waitForTimeout(450);await shot('message-long');
- assert.equal(await page.locator('#notch .news .count').textContent(),'+1');
- assert.deepEqual(await page.evaluate(()=>{const n=document.getElementById('notch').getBoundingClientRect(),b=document.querySelector('#notch .news').getBoundingClientRect();return [n.left>=0&&n.right<=innerWidth,b.right<=n.right-20];}),[true,true]);
+ assert.equal((await said())[2],two[1].title);assert.equal(await page.locator('#notch .news').textContent(),'2 則新訊息');
+ const inside=()=>page.evaluate(()=>{const n=document.getElementById('notch').getBoundingClientRect(),b=document.querySelector('#notch .bubble'),r=b.getBoundingClientRect();return [r.top>=n.bottom,r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,Math.abs(r.left+r.width/2-innerWidth/2)<1,[...b.querySelectorAll('.from,time,small')].every(x=>x.scrollWidth<=x.clientWidth+1)];});
+ assert.deepEqual(await inside(),[true,true,true,true]);
  assert.equal(await feed(two,[],{covered:true}),false,'full screen takes it away');await page.waitForTimeout(400);
+ for(const locale of ['en','ja','ko','zh-TW']){
+   await show({locale});assert.equal(await feed(two,[{...two[1]}]),true,locale);await page.waitForTimeout(560);assert.deepEqual(await inside(),[true,true,true,true],locale);assert.ok((await said())[3],locale);await shot('message-'+locale);
+   await feed([]);await page.waitForSelector('#notch.away',{state:'attached'});await page.waitForTimeout(320);
+ }
+ // The pointer may rest on the bubble: it stays. A click opens the article, once, and puts it away.
+ await app.evaluate(({ipcMain})=>{global.openedArticle=[];ipcMain.removeHandler('feed-open');ipcMain.handle('feed-open',(_,id)=>{global.openedArticle.push(id);});});
+ assert.equal(await feed(two,[{...two[1]}]),true);await page.waitForTimeout(560);const spot=await bubble.boundingBox();
+ await move(spot.x+spot.width/2,spot.y+spot.height/2);assert.deepEqual((await hits()).slice(-1),[true],'the bubble takes clicks');await page.waitForTimeout(8600);assert.equal(await bubble.isVisible(),true,'it waits for the pointer');
+ await page.mouse.click(spot.x+spot.width/2,spot.y+spot.height/2);await page.waitForSelector('#notch.away',{state:'attached'});
+ assert.deepEqual(await app.evaluate(()=>global.openedArticle),['1']);assert.deepEqual((await hits()).slice(-1),[false],'clicks go to the window below again');assert.equal(await page.locator('#notch.wide').count(),0);
+ await feed([]);await page.waitForTimeout(320);
  assert.equal(await feed(two),true);await page.click('#notch .peek');await page.waitForFunction(()=>document.getElementById('notch').dataset.page==='messages');
  assert.equal(await page.evaluate(()=>document.getElementById('notch').classList.contains('wide')),true);await page.waitForTimeout(350);
  // The page lists the latest messages; a click opens the article.
@@ -631,6 +675,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal(await page.locator('#feed-recent .feed-article').count(),6);assert.equal(await page.locator('#feed-recent .feed-article').nth(1).isDisabled(),true);
  await page.waitForTimeout(400);await shot('messages-page');await page.locator('#feed-recent .feed-article').first().click();
  assert.equal(await app.evaluate(()=>global.openedArticle),'0');
+ // Sources are small chips above the messages; a pause says what it does.
+ await app.evaluate(()=>{const m=global.testRoot.petMessages;m.muted=true;m.sources=['www.nasa.gov','GitHub Blog','github.com'].map((label,i)=>({id:'s'+i,url:'https://example.com/'+i,label,enabled:true,checkedAt:1,error:i===2}));});
+ for(const locale of ['en','ja','ko','zh-TW']){await show({locale});await page.waitForTimeout(80);assert.equal(await page.locator('#feed-pending').isVisible(),true);
+   assert.deepEqual(await page.evaluate(()=>{const y=q=>document.querySelector(q).getBoundingClientRect();return [y('#feed-recent').top>=y('#feed-sources').bottom,...[...document.querySelectorAll('.messages-toolbar,.feed-source')].map(n=>n.scrollWidth<=n.clientWidth+1)];}),[true,true,true,true,true],locale);}
+ await shot('messages-sources');
  await app.evaluate(()=>{global.testRoot=undefined;});await show({remaining:true});
  // Hiding the window keeps an unread message: it starts again when the window is back.
  await page.click('#feed-preview');await page.waitForSelector('#notch.telling:not(.away):not(.wide)');

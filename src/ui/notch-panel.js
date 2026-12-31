@@ -25,6 +25,13 @@
     const most=ranked.slice(0,2).sort(byUse);
     return windows.some(w=>w.group)?most:windows.filter(w=>most.includes(w));
   }
+  // Claude has one 5-hour limit and several weekly ones: all models, then single models such as
+  // Fable. The weekly ones stack beside the 5-hour one. Null when there is nothing to stack.
+  function modelLines(id,windows){
+    const short=windows.find(w=>w.id==='five_hour'),weeks=windows.filter(w=>/^seven_day(_|$)/.test(w.id));
+    if(!/^claude(-account-|$)/.test(id)||!short||weeks.length<2||weeks.length+1!==windows.length)return null;
+    return {short,weeks:[...weeks.filter(w=>w.id==='seven_day'),...weeks.filter(w=>w.id!=='seven_day')]};
+  }
   // Codex sometimes has only a weekly limit. Its row then shows the 5-hour place as unlimited.
   function noShortLimit(id,picked){return /^codex(-account-|$)/.test(id)&&picked.length===1&&!picked[0].scoped&&/^7\s*天$/.test(picked[0].label);}
   // Antigravity has one quota for Gemini and one for Claude and GPT, each with a 5-hour and a
@@ -55,6 +62,6 @@
     const t=text(locale),mark=tasks.inferred?'*':'';
     return ['waiting','running'].filter(kind=>tasks.counts?.[kind]>0).map(kind=>({kind,text:t[kind]+' '+tasks.counts[kind]+mark}));
   }
-  const api={text,pickWindows,groupLines,noShortLimit,resetText,resetTime,taskSummary};
+  const api={text,pickWindows,groupLines,modelLines,noShortLimit,resetText,resetTime,taskSummary};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.NotchPanel=api;
 })(globalThis);

@@ -67,23 +67,23 @@
           <label>用量達 90% 時提醒<input type="checkbox" id="notifications" role="switch"></label>
           </div>
           <label>任務完成／閒置提醒<input type="checkbox" id="taskCompletionNotifications" role="switch"></label>
-          <div class="settings-title sources-title">寵物設定</div>
-          <div class="settings-service-grid">
+          <div class="settings-title sources-title floating-only">寵物設定</div>
+          <div class="settings-service-grid floating-only">
           <label>待機小寵物<input type="checkbox" id="petIdle" role="switch"></label>
           <label>配額告警小劇場<input type="checkbox" id="petAlerts" role="switch"></label>
           <label>常駐散步陪伴<input type="checkbox" id="petRoam" role="switch"></label>
           </div>
-          <div class="settings-pet-selectors">
+          <div class="settings-pet-selectors floating-only">
           <label>常駐位置<select id="pet-placement"><option value="title">上方區域</option><option value="stage">下方舞台</option></select></label>
           <label>舞台背景<select id="pet-background"><option value="meteor-day">流星山林 · 白天</option><option value="meteor">流星山林 · 夜晚</option><option value="cloud-day">雲海浮島 · 白天</option><option value="cloud-night">雲海浮島 · 夜晚</option><option value="sakura-day">櫻花庭園 · 白天</option><option value="sakura-night">櫻花庭園 · 夜晚</option><option value="coast-day">海岸燈塔 · 白天</option><option value="coast-night">海岸燈塔 · 夜晚</option><option value="snow-day">雪山木屋 · 白天</option><option value="snow-night">雪山木屋 · 夜晚</option><option value="greenhouse-day">太空溫室 · 白天</option><option value="greenhouse-night">太空溫室 · 夜晚</option></select></label>
           <label>叫出角色<select id="pet-character"><option value="claude">Claude</option><option value="random">隨機角色</option><option value="codex">Codex</option><option value="gemini">Antigravity</option><option value="octopus">小章魚</option></select></label>
           </div>
-          <div class="pet-action-row">
+          <div class="pet-action-row floating-only">
           <label>動作<select id="pet-action"><option value="walk">走路</option><option value="hello">打招呼</option><option value="sad">垂頭喪氣</option><option value="sleep">睡覺</option><option value="drink">喝水提醒</option><option value="recharge">補充電力</option></select></label>
           <button id="pet-action-preview" type="button">預覽</button><button id="pet-action-apply" type="button">套用</button>
           </div>
-          <p>剩餘 20%、5% 與用盡時提醒；同一帳號與配額週期不重複。遵循系統減少動態設定。</p>
-          <div id="pet-growth" class="pet-growth" data-localized-text></div>
+          <p class="floating-only">剩餘 20%、5% 與用盡時提醒；同一帳號與配額週期不重複。遵循系統減少動態設定。</p>
+          <div id="pet-growth" class="pet-growth floating-only" data-localized-text></div>
 
           <div class="settings-title sources-title">自動 Hello</div>
           <label>閒置時啟動 Claude 5 小時視窗<input type="checkbox" id="morningHelloEnabled" role="switch"></label>
@@ -98,7 +98,7 @@
           <label><span>Gemini</span><input type="checkbox" data-enable="gemini" role="switch"></label>
           <label><span>Codex</span><input type="checkbox" data-enable="codex" role="switch"></label></div>
           <label>Google 配額來源<select id="google-source"><option value="antigravity">Antigravity（個人版）</option><option value="code_assist">Code Assist（企業版）</option></select></label>
-          <p>拖拉服務圖示或卡片標題可排序；左側把手移動整座島。Ctrl / ⌘ + Alt + Q 隱藏或顯示。</p>
+          <p class="floating-only">拖拉服務圖示或卡片標題可排序；左側把手移動整座島。Ctrl / ⌘ + Alt + Q 隱藏或顯示。</p>
           <div class="history-settings" data-localized-text></div><div class="settings-actions"><button id="hide" class="text-button">隱藏到系統匣</button><button id="quit" class="text-button danger">結束 Quota Pebble</button></div>
         </section>
         <div id="cards" class="cards" aria-live="polite"></div><section id="add-account-area"><button id="add-account-toggle" class="text-button">＋ 新增帳號</button><form id="add-account-form" hidden><fieldset class="account-kind"><legend>服務</legend><label><input type="radio" name="provider" value="claude" checked><img src="icons/claude.svg" alt=""><span>Claude</span></label><label><input type="radio" name="provider" value="codex"><img src="icons/codex.svg" alt=""><span>Codex</span></label><label><input type="radio" name="provider" value="gemini"><img src="icons/gemini.svg" alt=""><span>Antigravity</span></label></fieldset><label>帳號名稱<input id="account-label" maxlength="24" required placeholder="例如：工作" autocomplete="off"></label><p>登入獨立保存，不會更改你目前的帳號。</p><div><button type="submit">新增並登入</button><button id="cancel-add-account" type="button">取消</button></div><p id="add-account-error" role="alert"></p></form></section>
