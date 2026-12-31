@@ -1,6 +1,6 @@
 {
   "name": "quota-island",
-  "version": "1.37.0",
+  "version": "1.37.1",
   "private": true,
   "description": "A local-first desktop island for Claude, Gemini CLI and Codex quotas",
   "author": "Quota Island",
