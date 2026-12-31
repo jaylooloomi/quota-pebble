@@ -134,6 +134,68 @@ function sourceFor(id){
   return baseId(id)==='codex'?'官方 Codex app-server · account/rateLimits/read。由 Codex CLI 管理 ChatGPT 帳號授權。':state.claudeQuotaSource==='web'?id==='claude'?'沿用 Claude Code 的登入；過期時改用同一帳號的 Chrome 登入。每 15 分鐘更新配額。':'使用 Chrome 登入，完成後自動關閉專用視窗並同步；每 15 分鐘更新配額。':'官方 Claude Code 管理登入，讀取本機授權後查詢 Claude OAuth 用量端點。';
 }
 function startLogin(id){confirmLogout=null;activeDetail=id;settingsOpen=false;render(state);if(!state.auth[id]?.pending)void api.login(id);}
+// Where an account's login lives: this computer's own, one kept apart, or a Chrome sign-in.
+function accountOrigin(id,s){
+  const claude=baseId(id)==='claude';if(!s.reading)return '';
+  if(isExtra(id))return claude?'Chrome 登入':'獨立登入';
+  return claude&&!s.reading.via?'Chrome 登入':'本機登入';
+}
+const notched=()=>document.body.classList.contains('notched');
+// Like Orca's account row: one line, with everything that is seldom needed in one menu. The
+// floating panel still shows the same buttons side by side.
+function accountMenu(id,card){
+  const actions=card.querySelector('.account-actions'),menu=document.createElement('div'),usage=document.createElement('span');
+  const signIn=document.createElement('button'),more=document.createElement('button');
+  menu.className='account-menu';menu.popover='auto';usage.className='account-usage';
+  const origin=document.createElement('span');origin.className='account-origin';card.querySelector('.provider-identity').append(origin);
+  menu.append(...['.account-switch','.rename-account','.account-logout','.remove-account'].map(name=>card.querySelector(name)).filter(Boolean));
+  signIn.className='account-signin';signIn.type='button';signIn.onclick=()=>signIn.dataset.reconnect?startLogin(id):card.querySelector('.account-switch').click();
+  more.className='account-more';more.type='button';more.textContent='⋯';more.setAttribute('aria-haspopup','true');more.setAttribute('data-localized-text','');
+  // The press that closes an open menu must not open it again.
+  let wasOpen=false;more.onpointerdown=()=>{wasOpen=menu.matches(':popover-open');};
+  more.onclick=()=>{
+    if(wasOpen){wasOpen=false;return;}
+    menu.showPopover();
+    // Stay inside the notch: outside it, the pointer belongs to the window below.
+    const b=more.getBoundingClientRect(),bottom=$('island').getBoundingClientRect().bottom,below=b.bottom+4+menu.offsetHeight<=bottom;
+    menu.style.left=Math.max(8,b.right-menu.offsetWidth)+'px';menu.style.top=(below?b.bottom+4:Math.max(8,b.top-4-menu.offsetHeight))+'px';
+  };
+  menu.addEventListener('toggle',()=>more.setAttribute('aria-expanded',String(menu.matches(':popover-open'))));
+  menu.addEventListener('click',event=>{if(event.target.closest('button')&&menu.matches(':popover-open'))menu.hidePopover();});
+  actions.prepend(usage,signIn,more,menu);
+}
+function renderAccountRow(id,s,auth,disconnected){
+  const card=cardNodes[id],signIn=card.querySelector('.account-signin'),usage=card.querySelector('.account-usage');
+  const more=card.querySelector('.account-more');more.title=window.QuotaI18n.translate('更多操作',state.settings.locale);more.setAttribute('aria-label',`${names[id]} · ${more.title}`);
+  signIn.hidden=!auth?.pending&&!(s.status==='signed_out'||s.errorCode==='auth');
+  signIn.textContent=auth?.pending?card.querySelector('.account-switch').textContent:disconnected?'重新連接':s.status==='signed_out'?'登入帳號':'重新登入';
+  if(disconnected&&!auth?.pending)signIn.dataset.reconnect='1';else delete signIn.dataset.reconnect;
+  signIn.disabled=!disconnected&&card.querySelector('.account-switch').disabled;
+  card.querySelector('.account-origin').textContent=accountOrigin(id,s);
+  const all=ready(s)?shownWindows(s).filter(w=>!w.scoped&&(!w.group||/^gemini/i.test(w.group))):[];
+  usage.replaceChildren(...[[/^five_hour$|5 小時/,'5 小時'],[/^seven_day$|每週$|7 天/,'每週']].flatMap(([kind,label])=>{
+    const w=all.find(w=>w.id==='five_hour'||w.id==='seven_day'?kind.test(w.id):kind.test(w.label));if(!w)return [];
+    const box=document.createElement('span'),name=document.createElement('span'),value=document.createElement('b');box.className=tone(w);name.textContent=label;value.textContent=percent(w)+'%';box.append(name,value);return [box];
+  }));
+}
+// In the notch, accounts are grouped by service, each with its own button to add one.
+function groupAccounts(){
+  const box=$('cards'),on=notched()&&currentView==='accounts'&&!settingsOpen&&!activeDetail&&!quotaDetailsOpen;
+  box.classList.toggle('grouped',on);
+  ['claude','codex','gemini'].forEach((kind,k)=>{
+    let head=box.querySelector(`.account-group[data-kind="${kind}"]`);
+    if(!head){
+      head=document.createElement('div');head.className='account-group';head.dataset.kind=kind;
+      const logo=document.createElement('img'),name=document.createElement('h3'),count=document.createElement('span'),add=document.createElement('button');
+      logo.src=`icons/${kind}.svg`;logo.alt='';name.textContent=kind==='claude'?'Claude':kind==='codex'?'Codex':'Antigravity';add.type='button';add.className='add-to-group';add.textContent='＋ 新增帳號';
+      add.onclick=()=>{document.querySelector(`#add-account-form [name=provider][value="${kind}"]`).checked=true;if($('add-account-form').hidden)$('add-account-toggle').click();$('account-label').focus();$('add-account-form').scrollIntoView({block:'nearest'});};
+      head.append(logo,name,count,add);box.append(head);
+    }
+    const rows=state.settings.order.filter(id=>cardNodes[id]&&baseId(id)===kind&&!cardNodes[id].hidden);
+    head.hidden=!on;head.style.order=k*100;head.querySelector('span').textContent=String(rows.length);head.querySelector('button').disabled=!!state.accountsBlocked;
+    rows.forEach((id,i)=>{const card=cardNodes[id];card.style.order=on?k*100+1+i:'';card.classList.toggle('group-first',on&&!i);card.classList.toggle('group-last',on&&i===rows.length-1);});
+  });
+}
 function makeCards(){
   for(const id of ids){
     if(cardNodes[id])continue;
@@ -174,6 +236,7 @@ function makeCards(){
         if(activeDetail===id)activeDetail=null;if(paceDetailsProvider===id)paceDetailsProvider=null;render(await api.getState());});
       const no=document.createElement('button');no.textContent='取消';no.addEventListener('click',()=>{confirm.hidden=true;});confirm.append(note,yes,no);card.querySelector('.account-actions').append(remove,confirm);
     }
+    accountMenu(id,card);
     const heading=card.querySelector('.card-heading');heading.title='拖曳調整卡片順序';enableReorder(heading,id,card);
     const grip=document.createElement('button');grip.className='card-grip';grip.type='button';grip.title='拖曳調整卡片順序';grip.setAttribute('aria-label',`${names[id]} · 拖曳調整卡片順序`);grip.textContent='⠿';
     enableReorder(grip,id,card);card.prepend(grip);
@@ -317,7 +380,7 @@ function renderCard(id){
   card.querySelector('.empty-message').title=s.error??'';
   renderConnection(id,s,auth);
   const accountActions=card.querySelector('.account-actions');accountActions.hidden=currentView!=='accounts'||activeDetail===id;
-  const switchButton=card.querySelector('.account-switch');switchButton.textContent=auth?.pending?(auth.phase==='web_login'?'繼續登入':'查看登入進度'):usesAntigravity?'切換帳號':ready(s)?'切換帳號':'登入帳號';
+  const switchButton=card.querySelector('.account-switch');switchButton.textContent=auth?.pending?(auth.phase==='web_login'?'繼續登入':'查看登入進度'):usesAntigravity?'切換帳號':ready(s)?(notched()?'重新登入':'切換帳號'):'登入帳號';
   switchButton.disabled=logoutBusy===id||(!auth?.pending&&!s.enabled&&!usesAntigravity&&!isExtra(id));
   const profile=state.accounts?.find(a=>a.id===id);
   const pendingCleanup=id==='claude'?state.claudeCleanupPending:profile?.cleanupPending;
@@ -343,6 +406,7 @@ function renderCard(id){
   logoutButton.textContent=usesAntigravity?'中斷連接':'登出';
   logoutButton.hidden=usesAntigravity?!s.enabled:id==='gemini'||(!s.reading&&!bound&&!pendingCleanup);
   logoutButton.disabled=!!blocked||!!profile?.removing||!!auth?.pending||logoutBusy===id;
+  card.classList.toggle('needs-care',!cleanup.hidden);renderAccountRow(id,s,auth,disconnected);
   if(confirmLogout===id&&(auth?.pending||s.status==='signed_out'&&!bound&&!pendingCleanup))confirmLogout=null;
   card.querySelector('.logout-confirm').hidden=confirmLogout!==id;
   for(const button of card.querySelectorAll('.logout-confirm button'))button.disabled=logoutBusy===id;
@@ -495,6 +559,7 @@ function render(next){
   ids.forEach(renderCard);
   window.UsageTrends.update(state,cardNodes,{visible:!settingsOpen&&!quotaDetailsOpen&&!activeDetail&&currentView==='quota',open:()=>{paceDetailsProvider=null;quotaDetailsOpen=false;activeDetail=null;render(state);},resize:()=>render(state)});
   for(const id of ids){const visible=state.settings.visible?.[id]!==false,copy=currentView==='quota'&&activeDetail!==id&&!state.auth[id]?.pending&&!!state.duplicates?.[id];cardNodes[id].hidden=!visible||copy;const compact=document.querySelector(`.compact-provider[data-provider="${id}"]`);if(compact)compact.hidden=!visible;}
+  groupAccounts();$('add-account-area').classList.toggle('blocked',!!state.accountsBlocked);
   const extraSettings=$('extra-account-settings');extraSettings.replaceChildren();
   for(const account of state.accounts??[]){const label=document.createElement('label'),name=document.createElement('span');name.textContent=account.label;name.setAttribute('data-localized-text','');const input=document.createElement('input');input.type='checkbox';input.setAttribute('role','switch');input.checked=state.settings.visible[account.id]!==false;input.addEventListener('change',()=>api.settings({visible:{[account.id]:input.checked}}));label.append(name,input);extraSettings.append(label);}
   renderCompactAccounts();
@@ -595,7 +660,7 @@ $('pet-action-apply').addEventListener('click',()=>runPetChoice(true));
 $('morningHelloEnabled').addEventListener('change',event=>api.settings({morningHelloEnabled:event.target.checked}));
 for(const input of document.querySelectorAll('[data-enable]'))input.addEventListener('change',()=>api.settings({enabled:{[input.dataset.enable]:input.checked}}));
 for(const input of document.querySelectorAll('[data-visible]'))input.addEventListener('change',()=>api.settings({visible:{[input.dataset.visible]:input.checked}}));
-document.addEventListener('keydown',event=>{if(event.key!=='Escape')return;if(footerPopover){closeFooterPopover(true);event.preventDefault();}else if(window.UsageTrends.active){window.UsageTrends.close();render(state);}else if(paceDetailsProvider){paceDetailsProvider=null;render(state);}else if(quotaDetailsOpen){quotaDetailsOpen=false;render(state);}else if(confirmLogout){confirmLogout=null;render(state);}else if(activeDetail){activeDetail=null;render(state);}else if(settingsOpen){settingsOpen=false;$('settings-toggle').setAttribute('aria-expanded','false');render(state);}else api.expand(false);});
+document.addEventListener('keydown',event=>{if(event.key!=='Escape')return;const menu=document.querySelector('.account-menu:popover-open');if(menu){menu.hidePopover();event.preventDefault();return;}if(footerPopover){closeFooterPopover(true);event.preventDefault();}else if(window.UsageTrends.active){window.UsageTrends.close();render(state);}else if(paceDetailsProvider){paceDetailsProvider=null;render(state);}else if(quotaDetailsOpen){quotaDetailsOpen=false;render(state);}else if(confirmLogout){confirmLogout=null;render(state);}else if(activeDetail){activeDetail=null;render(state);}else if(settingsOpen){settingsOpen=false;$('settings-toggle').setAttribute('aria-expanded','false');render(state);}else api.expand(false);});
 window.addEventListener('companion-layout-change',()=>{if(state&&(settingsOpen||currentView==='messages'))render(state);});
 window.addEventListener('task-layout-change',()=>{if(state&&currentView==='tasks')render(state);});
 api.subscribe(render);api.getState().then(render);setInterval(()=>{if(state)render(state);},15000);

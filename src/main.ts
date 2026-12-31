@@ -326,6 +326,8 @@ function installHandlers() {
       if(accounts.has(raw)){if(!demo){usageHistory.gap(raw,'auth');void accounts.prepareLogin(raw);}return;}
       const id = validateId(raw);
       if (demo) { connections.states[id] = { pending: false, phase: 'error', message: '展示模式不會啟動登入；正常啟動即可連接帳號' }; publish(); return; }
+      // Connecting again after a disconnect turns the source back on.
+      if(id==='gemini'&&settings.googleSource==='antigravity'&&!settings.enabled.gemini){settings.enabled.gemini=true;poller.setEnabled('gemini',true);saveSettings();}
       poller.identityChanged(id);usageHistory.gap(id,'auth');if(id==='claude')void connections.prepareClaude();else void connections.login(id);
     },
     'continue-claude-login': (_event:any,raw:unknown)=>{if(demo)return;if(accounts.has(raw))void accounts.continueLogin(raw);else if(raw==='claude')void connections.continueClaude();},

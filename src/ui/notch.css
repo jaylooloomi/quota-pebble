@@ -38,13 +38,20 @@
 #notch .quota img {width:15px;height:15px}
 #notch .quota b {color:#dbe5ff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 #notch .quota.dim {opacity:.42}
-/* A new message takes the place of the time and the quotas. */
-#notch .news,#notch.telling .peek :is(time,.tasks,.quotas) {display:none}
-#notch.telling .news {display:flex;align-items:center;gap:10px;min-width:0;padding-right:6px;white-space:nowrap}
-#notch .news .from {flex:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;padding:2px 9px;border-radius:10px;font-size:10.5px;color:#cfe6ff;background:#97ccff1f}
-#notch .news b {min-width:0;max-width:400px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;font-weight:600;color:#f6f8fc}
-#notch .news .count {flex:none;font-size:11px;color:#97a2b6}
-#notch .news .count:empty {display:none}
+/* A new message hangs below the notch, which says how many there are instead of the quotas. */
+#notch .news,#notch.telling .peek :is(.tasks,.quotas) {display:none}
+#notch.telling .news {display:block;margin-left:auto;padding:0 6px 0 14px;border-left:1px solid #2b2f39;white-space:nowrap;color:#cfe6ff}
+#notch .bubble:not(:where(#island *)) {position:absolute;top:calc(100% + 6px);left:50%;width:min(352px,calc(100vw - 24px));display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;justify-items:start;padding:12px 16px;
+ border:1px solid #97ccff59;border-radius:16px;background:#0b0d12;box-shadow:0 6px 16px #000a;text-align:left;visibility:hidden;opacity:0;transform:translate(-50%,-22px) scale(.94);transform-origin:50% 0;transition:opacity .12s,transform .16s,visibility 0s .16s}
+#notch.telling:not(.away,.wide) .bubble {visibility:visible;opacity:1;transform:translate(-50%,0);transition:opacity .18s .2s,transform .34s .2s cubic-bezier(.3,1.35,.5,1),visibility 0s .2s}
+#notch .bubble::before {content:"";position:absolute;top:-6px;left:50%;width:10px;height:10px;margin-left:-5px;transform:rotate(45deg);border:1px solid #97ccff59;border-width:1px 0 0 1px;background:inherit}
+#notch .bubble:not(:where(#island *)):hover {background:#141922;border-color:#97ccffa6}
+#notch .bubble .from {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 9px;border-radius:10px;font-size:10.5px;color:#cfe6ff;background:#97ccff1f}
+#notch .bubble :is(time,small) {font-size:10.5px;font-weight:500;color:#97a2b6;white-space:nowrap}
+#notch .bubble b {grid-column:1/-1;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:13px;line-height:19px;font-weight:600}
+#notch .bubble small {grid-column:1/-1}
+#notch .bubble small:empty {display:none}
+@media(prefers-reduced-motion:reduce) {#notch .bubble:not(:where(#island *)) {transform:translate(-50%,0)!important}}
 #notch.wide .peek {opacity:0;pointer-events:none}
 #notch .forecast {position:absolute;inset:0 25px auto;max-height:calc(100vh - 32px);display:flex;flex-direction:column;opacity:0;pointer-events:none;transition:opacity .1s;overflow:hidden}
 #notch.wide .forecast {opacity:1;pointer-events:auto;transition:opacity .16s .15s}
@@ -98,12 +105,14 @@
 #notch .service .state::before,#notch .service .note::before {content:"";display:inline-block;width:6px;height:6px;margin:0 6px 1px 0;border-radius:50%;background:#4ade9b}
 #notch .service .note::before {background:#ff9f43}
 #notch .window {min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;row-gap:2px;font-size:11.5px;line-height:17px;color:#c3cad8}
-#notch .window:only-child {grid-column:1/-1}
+#notch .window:is(:only-child,.pace) {grid-column:1/-1}
 #notch .window>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #notch .window b {font-size:14px;color:#fff;font-variant-numeric:tabular-nums}
 #notch .window .meter {grid-column:1/-1;height:5px;border-radius:3px;background:#2d3038;overflow:hidden}
 #notch .window i {display:block;height:100%;border-radius:3px;background:#6fb6ff}
 #notch .service {grid-row:span var(--lines,1)}
+#notch .stacked .window {grid-column:2}
+#notch .stacked .window:first-child {grid-column:1;grid-row:1/span var(--lines)}
 #notch .window.idle b {color:#8b94a5}
 #notch .window.warning i {background:#ff9f43}
 #notch .window.danger b {color:#ff8585}
@@ -265,3 +274,84 @@
   #notch .window:not(.pace) .meter {grid-column:1;grid-row:2;align-self:center}
 }
 #notch .card.duplicate .connection-label i {background:#ffb454;box-shadow:none}
+/* What only the floating island uses. */
+.notched .floating-only {display:none!important}
+/* Accounts, after Orca: a heading per service, then one line per account. */
+#notch .cards.grouped {display:flex;flex-direction:column;gap:0}
+#notch .account-group {display:flex;align-items:center;gap:8px;padding:12px 4px 6px}
+#notch .account-group[data-kind=claude] {padding-top:2px}
+#notch .account-group[hidden] {display:none}
+#notch .account-group img {width:16px;height:16px}
+#notch .account-group h3 {margin:0;font-size:13px;line-height:20px;font-weight:700}
+#notch .account-group span {font-size:11px;color:#8b94a5;font-variant-numeric:tabular-nums}
+#notch #island .add-to-group {margin-left:auto;padding:4px 10px;font-size:11px;line-height:16px;color:#c3cad8}
+#notch .grouped~#add-account-area:not(.blocked) #add-account-toggle {display:none}
+#notch .grouped .card {display:grid;grid-template-columns:minmax(0,1fr) auto auto 30px;column-gap:14px;row-gap:0;align-items:center;min-height:0!important;padding:5px 8px 5px 14px;border-radius:0;border-bottom-width:0}
+#notch .grouped .group-first {border-radius:13px 13px 0 0}
+#notch .grouped .group-last {border-bottom-width:1px;border-radius:0 0 13px 13px}
+#notch .grouped .group-first.group-last {border-radius:13px}
+#notch .grouped .card>:not(.card-heading,.account-actions),#notch .grouped .provider-icon,#notch .grouped .quota-display-mode,#notch .grouped .updated {display:none}
+#notch .grouped .card-heading {display:flex;align-items:center;gap:9px;min-height:32px;min-width:0;padding:0;cursor:default}
+#notch .grouped .provider-identity {display:flex;align-items:center;gap:8px;min-width:0}
+#notch .grouped .provider-identity h2 {display:block;margin:0;min-width:0;font-size:13px;line-height:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#notch .grouped .provider-description {flex:none;margin:0;min-height:0}
+#notch .grouped .account-origin {display:block;flex:none;font-size:10.5px;line-height:16px;color:#8b94a5;white-space:nowrap}
+#notch .grouped .connection-status {flex:none;margin:0;padding:2px 4px;white-space:nowrap}
+#notch .grouped .card.ready:not(.duplicate) .connection-status {order:-1;padding:2px 0}
+#notch .grouped .card.ready:not(.duplicate) .status-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#notch .grouped .account-actions:not([hidden]) {display:contents}
+#notch .account-usage {display:flex;gap:16px;font-size:11.5px;color:#97a2b6;white-space:nowrap}
+#notch .account-usage>span {display:flex;gap:6px;align-items:baseline}
+#notch .account-usage b {min-width:36px;text-align:right;font-weight:600;color:#e8edf6;font-variant-numeric:tabular-nums}
+#notch .account-usage .danger b {color:#ff8585}
+#notch .account-usage .warning b {color:#ffbe7d}
+#notch .grouped .account-usage {grid-column:2;grid-row:1}
+#notch #island .grouped .account-signin:not([hidden]) {display:block;grid-column:3;grid-row:1;width:auto;padding:5px 12px;font-size:11px;line-height:16px;background:#2f3748;border:1px solid #56627c;color:#fff}
+#notch #island .grouped .account-more {display:grid;place-items:center;grid-column:4;grid-row:1;width:30px;height:28px;padding:0;border:0;background:none;font-size:16px;line-height:1;color:#97a2b6}
+#notch #island .grouped .account-more:is(:hover,[aria-expanded=true]) {background:#ffffff14;color:#fff}
+#notch .grouped .card :is(.rename-editor,.logout-confirm,.remove-confirm,.cleanup-note) {grid-column:1/-1;grid-row:auto;margin:4px 0 6px}
+#notch .account-menu:popover-open {display:flex;flex-direction:column;position:fixed;inset:auto;margin:0;min-width:136px;padding:5px;background:#1e2027;border:1px solid #3a3e4a;border-radius:12px;box-shadow:0 10px 26px #000a}
+#notch #island .account-menu button {width:100%;min-height:0;padding:7px 11px;border:0;border-radius:8px;background:none;font-size:12px;line-height:17px;text-align:left;justify-content:flex-start;color:#e8edf6}
+#notch #island .account-menu button:hover:not(:disabled) {background:#ffffff14}
+#notch #island .account-menu .danger {color:#ff9d8a}
+#notch #island .account-menu button:disabled {opacity:.45}
+/* Removing covers signing out, unless old sign-in data needs care. */
+#notch .card[data-provider*="-account-"]:not(.needs-care) .account-logout {display:none}
+/* Messages: sources are small chips on top, the messages themselves follow below. */
+#notch #messages-panel:not([hidden]) {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:14px}
+#notch #messages-panel>:not(.messages-heading,.messages-toolbar) {grid-column:1/-1}
+#notch .messages-heading {margin:0}
+#notch .messages-toolbar {margin:0;padding:0;border:0;background:none;justify-content:flex-end}
+#notch .messages-toolbar #feed-pending {flex:0 1 auto;font-size:10.5px}
+#notch .messages-toolbar #feed-pending:not(.muted),#notch #feed-help {display:none}
+#notch .messages-toolbar .muted {color:#ffbe7d}
+#notch #feed-sources {display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;max-height:none;overflow:visible}
+#notch #feed-empty {min-height:44px}
+#notch .feed-source {min-height:0;max-width:100%;padding:4px 5px 4px 12px;gap:9px;border-radius:17px}
+#notch .feed-source>svg,#notch .feed-identity span,#notch .feed-status:not([data-state=error]) {display:none}
+#notch .feed-identity strong {font-size:11.5px;font-weight:600}
+#notch #island .feed-remove {width:24px;height:24px;min-height:0;padding:0;border:0;border-radius:50%;background:none;color:#97a2b6;font-size:0}
+#notch #island .feed-remove::before {content:'×';font-size:15px;line-height:1}
+#notch #island .feed-remove:hover {background:#ff9d8a26;color:#ff9d8a}
+#notch #feed-recent {margin:14px 0 0;padding:12px 6px 6px;background:#151619;border:1px solid #2b2d33;border-radius:15px;order:9}
+#notch #feed-recent h3 {margin:0 10px 6px}
+/* Tasks: where they come from is one quiet line beside the title. */
+.task-source-strip {display:none}
+#notch .task-heading>span,#notch :is(.task-native-sources,.task-remote-health,.remote-issue) {display:none}
+#notch .task-heading {align-items:center;flex-wrap:wrap;gap:6px 16px}
+#notch .task-source-strip {display:flex;flex-wrap:wrap;gap:4px 16px;margin-left:auto;font-size:11px;line-height:16px;color:#97a2b6}
+#notch #island .task-source-strip {padding:0;min-height:0;border:0;border-radius:4px;background:none;font-family:inherit;text-align:left}
+#notch #island .task-source-strip:hover {background:#ffffff14;box-shadow:0 0 0 4px #ffffff14}
+#notch .task-source-copied:empty {display:none}
+#notch .task-source-strip>span {display:flex;align-items:center;gap:8px}
+#notch .task-source-strip img {width:13px;height:13px}
+#notch .task-source-strip span span {display:flex;align-items:center;gap:4px}
+#notch .task-source-strip i {width:6px;height:6px;border-radius:50%;box-shadow:inset 0 0 0 1px #6d7588}
+#notch .task-source-strip [data-state=on] {color:#dbe2ee}
+#notch .task-source-strip [data-state=on] i {background:#4ade9b;box-shadow:none}
+#notch .task-source-strip [data-state=problem] i {background:#ffb454;box-shadow:none}
+@media(max-width:700px){
+  #notch .grouped .card {column-gap:6px;padding-left:10px}
+  #notch .account-usage {gap:8px;font-size:10.5px}
+  #notch .account-usage span span {display:none}
+}

@@ -11,7 +11,11 @@ type Article=PetMessage&{link?:string};
 type Source={id:string;url:string;enabled:boolean;seeded:boolean;seen:string[];checkedAt:number;error:boolean;recent:Article[]};
 const GITHUB_BLOG_FEED='https://github.blog/feed/';
 const createSource=(url:string):Source=>({id:randomUUID(),url,enabled:true,seeded:false,seen:[],checkedAt:0,error:false,recent:[]});
-const clean=(v:unknown,n=160)=>typeof v==='string'?v.replace(/<[^>]*>/g,' ').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,n):'';
+// Some feeds encode their titles twice, which leaves `&#038;` in the text.
+const named:Record<string,string>={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
+const decode=(v:string)=>v.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi,(all,dec,hex,name)=>{if(name)return named[name.toLowerCase()]!;const code=dec?+dec:parseInt(hex,16);return code<=0x10ffff?String.fromCodePoint(code):all;});
+const tidy=(v:string,n=160)=>v.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,n);
+const clean=(v:unknown,n=160)=>typeof v==='string'?tidy(decode(v.replace(/<[^>]*>/g,' ')),n):'';
 // Only ordinary secure pages may be opened from a feed.
 function pageLink(value:any):string|undefined{
   const all=Array.isArray(value)?value:[value],pick=all.find(x=>typeof x==='string'||!x?.['@_rel']||x['@_rel']==='alternate'),text=typeof pick==='string'?pick:pick?.['@_href']??pick?.['#text'];
@@ -66,7 +70,7 @@ export class PetMessages{
   }
   snapshot(){return{muted:this.muted,overflow:this.overflow,sources:this.sources.map(s=>({id:s.id,url:s.url,label:s.url===GITHUB_BLOG_FEED?'GitHub Blog':new URL(s.url).hostname,enabled:s.enabled,checkedAt:s.checkedAt,error:s.error})),items:[...this.queue],recent:this.recent().map(({link,...m})=>({...m,linked:!!link}))};}
   private recent(){return this.sources.filter(s=>s.enabled).flatMap(s=>s.recent).sort((a,b)=>b.time-a.time).slice(0,6);}
-  link(id:unknown){return this.recent().find(m=>m.id===id)?.link;}
+  link(id:unknown){return ([...this.queue,...this.sources.filter(s=>s.enabled).flatMap(s=>s.recent)] as Article[]).find(m=>m.id===id)?.link;}
   start(){if(!this.network||this.closed||this.timer)return;this.timer=setInterval(()=>void this.tick(),60000);this.timer.unref();void this.tick();}
   configure(action:unknown,value:unknown){if(action==='add'){if(this.sources.length>=8)throw Error('FEED_LIMIT');const url=feedUrl(value).href;if(this.sources.some(s=>s.url===url))return;this.sources.push(createSource(url));}
     else if(action==='mute'){if(typeof value!=='boolean')throw Error('INVALID_FEED_ACTION');this.muted=value;if(value){this.muteGeneration++;this.queue=[];this.overflow=0;}}
@@ -119,7 +123,7 @@ export class PetMessages{
       if(this.translator&&recent.length){
         try{
           const translated=await this.translator.translate(recent.map(({message})=>message.title));
-          recent.forEach(({message},i)=>{message.title=clean(translated[i])||message.title;});
+          recent.forEach(({message},i)=>{message.title=tidy(translated[i]??'')||message.title;});
         }catch{/* Translation failure does not prevent RSS delivery. */}
       }
       if(canDeliver()){

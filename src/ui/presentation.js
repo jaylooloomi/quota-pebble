@@ -50,12 +50,15 @@
       return more>0||more===0&&hasReset(best,now)&&!hasReset(w,now)?w:best;
     },null);
   }
+  const isWeekly=w=>/weekly|seven_day|每週|7\s*天/i.test(`${w.id} ${w.label}`);
+  // The limit the suggestion is about, then every other weekly one, such as a single model's.
+  const paceWindows=(windows,first)=>first?[first,...windows.filter(w=>w!==first&&isWeekly(w))]:[];
   function paceWindow(windows,selected){
     const exact=windows.find(w=>w.id===selected);if(exact)return exact;
     const all=windows.find(w=>w.id==='seven_day');if(all)return all;
     const main=windows.filter(w=>!w.scoped);
     const candidates=main.length?main:windows;
-    const weekly=candidates.filter(w=>/weekly|seven_day|每週|7\s*天/i.test(`${w.id} ${w.label}`));
+    const weekly=candidates.filter(isWeekly);
     return [...(weekly.length?weekly:candidates)].sort((a,b)=>b.usedPercent-a.usedPercent)[0]??null;
   }
   function pacing(window,reservePercent=10,now=Date.now()){
@@ -69,6 +72,6 @@
     const allowance=Math.min(available,available/periods);
     return {remaining,reserve,configured,available,used:window.usedPercent,hours,unit,periods,allowance};
   }
-  const api={groupWindows,shortWindow,windowLabel,resetDate,displayPercent,tone,afterReset,headlineWindow,paceWindow,pacing};
+  const api={groupWindows,shortWindow,windowLabel,resetDate,displayPercent,tone,afterReset,headlineWindow,paceWindow,paceWindows,pacing};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.QuotaPresentation=api;
 })(globalThis);
