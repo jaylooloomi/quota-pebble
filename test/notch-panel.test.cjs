@@ -70,6 +70,8 @@ test('Antigravity gets one line per quota, 5 hours before the week',()=>{
   const g=(id,group,period)=>w(id,1,{group,label:group+' · '+period});
   const week=g('a','Gemini Models','每週'),short=g('b','Gemini Models','5 小時'),other=g('c','Claude and GPT models','每週');
   assert.deepEqual(groupLines([week,short,other]),[{group:'Gemini Models',week,short},{group:'Claude and GPT models',week:other}]);
+  assert.deepEqual(groupLines([week],true),[{group:'Gemini Models',week},{group:'Claude and GPT models'}]);
+  assert.deepEqual(groupLines([other],true),[{group:'Gemini Models'},{group:'Claude and GPT models',week:other}]);assert.equal(groupLines([week]).length,1);
   assert.equal(groupLines([week,short,g('d','Gemini Models','每週')]),null);
   assert.equal(groupLines([week,w('plain',1)]),null);assert.equal(groupLines([g('e','Gemini Models','Daily')]),null);assert.equal(groupLines([]),null);
 });

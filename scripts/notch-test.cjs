@@ -324,7 +324,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    const same=await page.evaluate(()=>{
      const card=id=>document.querySelector('#cards .card[data-provider='+id+']'),mine=id=>document.querySelector('#notch .service[data-provider='+id+']');
      return {note:[mine('claude').querySelector('.note').textContent,card('claude').querySelector('.status-label').textContent],
-       labels:[[...mine('gemini').querySelectorAll('.window>span')].map(n=>n.textContent).sort(),[...card('gemini').querySelectorAll('.window-label')].map(n=>n.textContent).sort()],
+       labels:[[...mine('gemini').querySelectorAll('.window:not(.idle)>span')].map(n=>n.textContent).sort(),[...card('gemini').querySelectorAll('.window-label')].map(n=>n.textContent).sort()],
        peek:document.querySelector('#notch .peek').title.split('\n').find(line=>line.startsWith('Claude')),mini:document.querySelector('#mini-claude').textContent};
    });
    assert.equal(same.note[0],same.note[1],locale);assert.deepEqual(same.labels[0],same.labels[1],locale);assert.equal(same.peek,'Claude · '+same.mini,locale);
@@ -407,6 +407,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.match(await board.locator('[data-provider=gemini] .idle').getAttribute('title'),/每週額度用完/);
  assert.equal(await page.locator('.compact-provider.gemini .account-count').textContent(),'1/2');await shot('antigravity-lines');
  assert.equal(await page.evaluate(id=>cardNodes[id].hidden,added[1]),true,'the floating panel shows it once too');
+ // A used-up account of which Google reports only one limit still has both lines.
+ await app.evaluate(()=>{const all=global.testProviders.gemini.reading.windows;global.keptWindows=all;global.testProviders.gemini.reading.windows=[{...all[0],usedPercent:100}];});
+ for(const locale of ['en','ja','ko','zh-TW']){await show({locale});const f=await fits();assert.deepEqual([f.over,f.bar<=2,f.rows,f.inside],[[],true,true,true],'one limit '+locale);}
+ assert.deepEqual(await board.locator('[data-provider=gemini] .window').evaluateAll(all=>all.map(n=>[n.querySelector('span').textContent,n.querySelector('b').textContent])),
+   [['Gemini · 5 小時','–'],['Gemini · 每週','0%'],['Claude／GPT · 5 小時','–'],['Claude／GPT · 每週','–']]);await shot('antigravity-one-limit');
+ await app.evaluate(()=>{global.testProviders.gemini.reading.windows=global.keptWindows;});await show({locale:'zh-TW'});
  // With four services the reset times stay, also when one of them needs two lines.
  for(const locale of ['ko','zh-TW']){
    await show({locale,visible:{[added[2]]:false,[added[3]]:false,[added[4]]:false}});const f=await fits();

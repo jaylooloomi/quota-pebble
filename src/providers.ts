@@ -70,6 +70,11 @@ export class Providers {
   }
   // While Claude Code runs with an added account it may write its login, so the folder has to stay.
   private helloChild?:ChildProcess;
+  /** Quitting waits for a renewal instead of cutting it off, which could lose the login. */
+  private helloEnd(){
+    const child=this.helloChild;if(!this.own||!child||child.exitCode!==null||child.signalCode!==null)return;
+    return new Promise<void>(resolve=>{child.once('exit',()=>resolve());});
+  }
   async stopHello(){
     const child=this.helloChild;if(!this.own||!child||child.exitCode!==null||child.signalCode!==null)return;
     await new Promise<void>(resolve=>{const force=setTimeout(()=>child.kill('SIGKILL'),2000);child.once('exit',()=>{clearTimeout(force);resolve();});child.kill();});
@@ -182,5 +187,5 @@ export class Providers {
     }
     throw new ProviderError('auth','請在 Antigravity 或 Google 帳號中管理授權');
   }
-  close() { this.rpc.close(); this.gemini.close(); this.claudeLogin.close(); return Promise.all([this.claudeWeb?.close(),this.own&&this.authJobs.get('claude')?.catch(()=>{})]).then(()=>{}); }
+  close() { this.rpc.close(); this.gemini.close(); this.claudeLogin.close(); return Promise.all([this.claudeWeb?.close(),this.own&&this.authJobs.get('claude')?.catch(()=>{}),this.helloEnd()]).then(()=>{}); }
 }

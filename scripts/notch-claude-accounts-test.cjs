@@ -12,10 +12,12 @@ const {_electron:electron}=require('playwright'),assert=require('node:assert/str
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
     await page.waitForSelector('#app-version:not(:empty)',{state:'attached'});
-    await app.evaluate(({BrowserWindow})=>{
+    await app.evaluate(({BrowserWindow,ipcMain})=>{
       const win=BrowserWindow.getAllWindows()[0];win.setIgnoreMouseEvents(true);win.setIgnoreMouseEvents=()=>{};
+      const patch=value=>global.fixture?{...value,accounts:global.fixture.accounts,providers:{...value.providers,...global.fixture.providers},auth:{...value.auth,...global.fixture.auth}}:value;
+      const state=ipcMain._invokeHandlers.get('get-state');ipcMain.removeHandler('get-state');ipcMain.handle('get-state',async(...args)=>patch(await state(...args)));
       const send=win.webContents.send.bind(win.webContents);
-      win.webContents.send=(channel,value)=>send(channel,channel==='state'&&global.fixture?{...value,accounts:global.fixture.accounts,providers:{...value.providers,...global.fixture.providers},auth:{...value.auth,...global.fixture.auth}}:value);
+      win.webContents.send=(channel,value)=>send(channel,channel==='state'?patch(value):value);
     });
     await page.evaluate(()=>window.quota.settings({notch:true,locale:'zh-TW'}));await page.waitForSelector('#notch');await page.locator('#notch').evaluate(n=>n.classList.remove('away'));
     const id=(await page.evaluate(()=>window.quota.addAccount('Claude 個人','claude'))).id;
@@ -38,10 +40,11 @@ const {_electron:electron}=require('playwright'),assert=require('node:assert/str
     for(const locale of ['en','ja','ko','zh-TW']){
       await page.evaluate(locale=>window.quota.settings({locale}),locale);await page.waitForTimeout(150);
       assert.deepEqual(await card.evaluate(n=>[n,...n.querySelectorAll('.account-signin,.status-label,.account-origin')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.textContent)),[],locale+': the renewal fits');
+      assert.match(await press.getAttribute('title'),/Hello/,locale);
       if(locale!=='zh-TW')assert.doesNotMatch((await row()).join(),/更新登入|獨立登入|登入已過期/,locale+' is translated');
     }
     // The demo sends nothing, so the renewal fails and signing in again is offered.
-    await press.click();await page.waitForFunction(id=>document.querySelector('#cards .card[data-provider="'+id+'"] .account-signin').textContent==='重新登入',id);await shot('renewal-failed');
+    await press.click();await page.waitForFunction(id=>document.querySelector('#cards .card[data-provider="'+id+'"] .account-signin').textContent==='重新登入',id);assert.equal(await press.isVisible(),true);assert.equal(await press.getAttribute('data-action'),'login');assert.match(await press.getAttribute('title'),/展示模式/);await shot('renewal-failed');
     await as(false,{},{pending:true,phase:'authorizing',canReopen:true,codeRequired:true,message:'請在瀏覽器確認要加入的 Claude 帳號並授權；頁面若顯示授權碼，再貼到下方。'});assert.equal(await card.locator('.auth-code-form').isVisible(),true);await shot('signing-in');
     assert.deepEqual(errors,[]);console.log('Notch Claude account checks passed');
   }catch(e){console.error(e.message,e.stack.match(/accounts-test\.cjs:\d+/)?.[0]);process.exitCode=1;}

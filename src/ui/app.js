@@ -177,7 +177,12 @@ async function renewLogin(id){
   renewing.add(id);render(state);let result;
   try{result=await api.renewClaude(id);}catch{result={ok:false,message:'登入無法更新，請重新登入'};}
   renewing.delete(id);
-  if(result.ok)renewFailed.delete(id);else renewFailed.set(id,result.message);
+  if(result.ok)renewFailed.delete(id);
+  else{
+    // The cause may pass, such as being offline, so the renewal comes back after a minute.
+    const failure=result.message;renewFailed.set(id,failure);
+    setTimeout(()=>{if(renewFailed.get(id)===failure&&!renewing.has(id)){renewFailed.delete(id);render(state);}},60000);
+  }
   render(await api.getState());
 }
 function renderAccountRow(id,s,auth,disconnected){
@@ -188,7 +193,7 @@ function renderAccountRow(id,s,auth,disconnected){
   signIn.hidden=!auth?.pending&&!action&&!(s.status==='signed_out'||s.errorCode==='auth');
   signIn.textContent=auth?.pending?card.querySelector('.account-switch').textContent:disconnected?'重新連接':action==='renew'?(renewing.has(id)?'更新中…':'更新登入'):action==='login'&&!expired?'改用獨立登入':s.status==='signed_out'?'登入帳號':'重新登入';
   signIn.dataset.action=action;
-  signIn.title=action==='renew'?window.QuotaI18n.translate('用這個帳號送出一句 Hello，讓 Claude Code 更新登入',state.settings.locale):renewFailed.get(id)??'';
+  signIn.title=action==='renew'?'用這個帳號送出一句 Hello，讓 Claude Code 更新登入':renewFailed.get(id)??'';
   signIn.disabled=renewing.has(id)||!disconnected&&card.querySelector('.account-switch').disabled;
   card.querySelector('.account-origin').textContent=accountOrigin(id,s);
   const all=ready(s)?shownWindows(s).filter(w=>!w.scoped&&(!w.group||/^gemini/i.test(w.group))):[];
@@ -318,7 +323,7 @@ function renderConnection(id,s,auth){
     node.querySelector('span').textContent=index<step?'✓':String(index+1);
   }
   const message=card.querySelector('.auth-message');
-  message.textContent=auth?.pending||['error','cooldown','waiting'].includes(auth?.phase)?auth.message:connected?'已連接，配額已自動同步':s.error||'完成授權後會自動同步配額。';
+  message.textContent=auth?.pending||['error','cooldown','waiting'].includes(auth?.phase)?auth.message:connected?'已連接，配額已自動同步':renewFailed.get(id)||s.error||'完成授權後會自動同步配額。';
   message.classList.toggle('success',!!connected);message.classList.toggle('error',phase==='error'||(!auth?.pending&&!['cooldown','waiting'].includes(phase)&&['stale','unavailable'].includes(s.status)));
   const text=phase==='syncing'?'自動同步中…':phase==='connecting'?'連接中…':auth?.pending?'等待授權…':id==='codex'?(connected?'切換 Codex 帳號 →':'登入 Codex（ChatGPT） →'):connected?'重新連接':antigravity?'連接 Antigravity 並同步 →':`登入 ${id==='gemini'?'Google':names[id]} 並同步 →`;
   for(const button of [card.querySelector('.login'),card.querySelector('.connect-primary')]){button.textContent=text;button.disabled=!!auth?.pending||(!s.enabled&&!isExtra(id));}
@@ -395,7 +400,7 @@ function renderCard(id){
   if(paceMode&&windows.length)container.hidden=true;
   const empty=card.querySelector('.empty-state');empty.hidden=!!windows.length;
   card.querySelector('.empty-title').textContent=!s.enabled?'已暫停此來源':auth?.pending?(auth.codeRequired?'等待授權碼':auth.phase==='syncing'?'連接完成，正在同步…':'等待帳號連接…'):s.status==='signed_out'?'連接你的帳號':s.status==='loading'?'正在讀取配額…':expired?'資料已過期':limited?'配額服務暫時限流':'暫時無法取得配額';
-  const errorText=limited?['服務回覆 HTTP 429',retryLabel(s)].filter(Boolean).join(' · '):s.error?[s.error,expiredLogin(id,s)?'':retryLabel(s)].filter(Boolean).join(' · '):'';
+  const errorText=limited?['服務回覆 HTTP 429',retryLabel(s)].filter(Boolean).join(' · '):renewFailed.get(id)?renewFailed.get(id):s.error?[s.error,expiredLogin(id,s)?'':retryLabel(s)].filter(Boolean).join(' · '):'';
   card.querySelector('.empty-message').textContent=!s.enabled?'在設定中開啟來源即可恢復同步。':auth?.pending||auth?.phase==='error'?auth.message:errorText||'完成連接後，配額會自動出現在這裡。';
   if(disconnected){card.querySelector('.empty-title').textContent='已中斷連接';card.querySelector('.empty-message').textContent='Antigravity 仍保持登入，可在帳號頁重新連接。';}
   card.querySelector('.empty-message').title=s.error??'';

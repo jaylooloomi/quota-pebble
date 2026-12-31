@@ -36,13 +36,16 @@
   function noShortLimit(id,picked){return /^codex(-account-|$)/.test(id)&&picked.length===1&&!picked[0].scoped&&/^7\s*天$/.test(picked[0].label);}
   // Antigravity has one quota for Gemini and one for Claude and GPT, each with a 5-hour and a
   // weekly limit. Each gets a line of its own, 5 hours first. Null for any other set of limits.
-  function groupLines(windows){
+  // With `both`, a quota that Google left out keeps its line, without a number.
+  function groupLines(windows,both=false){
     const lines=new Map();
     for(const w of windows){
       const place=/ · 5 小時$/.test(w.label)?'short':/ · 每週$/.test(w.label)?'week':null,line=lines.get(w.group)??{group:w.group};
       if(!w.group||!place||line[place])return null;
       line[place]=w;lines.set(w.group,line);
     }
+    const pair=['Gemini Models','Claude and GPT models'];
+    if(both&&lines.size===1&&pair.includes([...lines.keys()][0]))return pair.map(group=>lines.get(group)??{group});
     return lines.size?[...lines.values()]:null;
   }
   function clock(at,locale,now){
