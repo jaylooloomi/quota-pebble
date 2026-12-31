@@ -28,13 +28,20 @@ export class CodexUsage {
       const { account } = await this.rpc.call('account/read', { refreshToken: false }) ?? {};
       if (account?.type !== 'chatgpt') throw apiKeyError();
       const data = await this.rpc.call('account/rateLimits/read');
-      return { ...parseCodex(data, account.planType ?? null), identityKey: sha(String(account.id ?? account.email ?? 'codex-local')) };
+      return { ...parseCodex(data, account.planType ?? null), identityKey: sha(String(account.id ?? account.email ?? 'codex-local')), ...await this.accountKey(account.email) };
     } catch (error) {
       if (!(error instanceof ProviderError) || error.code !== 'network') throw error;
       const reading = await this.direct();
       if (!reading) throw error;
       return {...reading,via:'ChatGPT · Codex usage API'};
     }
+  }
+  // One person can have a personal and a team quota under one address, so the workspace counts too.
+  private async accountKey(email: unknown): Promise<{ accountKey?: string }> {
+    try {
+      const workspace = JSON.parse(await readSmall(path.join(this.home(), 'auth.json')) ?? '{}').tokens?.account_id;
+      return typeof email === 'string' && email && typeof workspace === 'string' && workspace ? { accountKey: sha(JSON.stringify([email.trim().toLowerCase(), workspace])) } : {};
+    } catch { return {}; }
   }
   private async direct(): Promise<Reading | null> {
     const token = await this.token().catch(() => null);
@@ -59,7 +66,7 @@ export class CodexUsage {
     };
     try {
       const reading = parseCodex({ rateLimits: { limitId: 'codex', primary: window(data.rate_limit?.primary_window), secondary: window(data.rate_limit?.secondary_window) } }, data.plan_type);
-      return token.email ? { ...reading, identityKey: sha(token.email) } : reading;
+      return token.email ? { ...reading, identityKey: sha(token.email), ...await this.accountKey(token.email) } : reading;
     } catch { return null; }
   }
   // Null when there is no login file, the token has expired, or the user's settings

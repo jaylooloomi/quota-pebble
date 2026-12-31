@@ -102,10 +102,38 @@
      const b=node(results,'button',c.name);b.type='button';b.onclick=()=>select({...c,names:{[asked]:c.name}});
    });
  };
- function symbol(code,day=true){
-   return code===0?(day?'☀':'☾'):code<=2?'🌤':code<=3?'☁':code<=48?'🌫':code>=95?'⛈':(code>=71&&code<=77)||code===85||code===86?'❄':'🌧';
+ // Drawn here so that they look the same on every system.
+ const cloud=move=>`<path fill="#c9d6ea" transform="${move}" d="M10 25a5.5 5.5 0 0 1-.6-11 7.5 7.5 0 0 1 14.4-.4A5.7 5.7 0 0 1 23 25z"/>`,high=cloud('translate(0 -5)');
+ const line=(color,d)=>`<path fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" d="${d}"/>`;
+ const icons={
+   clear:'<circle cx="16" cy="16" r="6.2" fill="#ffc14d"/>'+line('#ffc14d','M16 3v3.5M16 25.5v3.5M3 16h3.5M25.5 16h3.5M6.8 6.8l2.5 2.5M22.7 22.7l2.5 2.5M25.2 6.8l-2.5 2.5M9.3 22.7l-2.5 2.5'),
+   night:'<path fill="#ffdf9e" d="M26 19.5A10.5 10.5 0 1 1 12.5 6a8.5 8.5 0 0 0 13.5 13.5z"/>',
+   partly:'<circle cx="12" cy="12" r="5" fill="#ffc14d"/>'+line('#ffc14d','M12 2v2M2 12h2M4.9 4.9l1.5 1.5M19.1 4.9l-1.5 1.5M4.9 19.1l1.2-1.2')+cloud('translate(4.5 4.5) scale(.88)'),
+   cloudy:cloud('translate(-.5 -2)'),
+   fog:high+line('#9fb0c8','M8 24h16M11 28.5h10'),
+   rain:high+line('#6fb6ff','M11 23.5l-1.5 4M17 23.5l-1.5 4M23 23.5l-1.5 4'),
+   snow:high+line('#eaf4ff','M10 24h.01M16 27.5h.01M22 24h.01M10 29h.01M22 29h.01'),
+   storm:high+'<path fill="#ffc14d" d="M17.5 18.5l-6 6.5h4l-2 5.5 6.5-7.5h-4l3-4.5z"/>'
+ };
+ const skies={
+ 'zh-TW':{clear:'晴朗',night:'晴朗',partly:'多雲時晴',cloudy:'陰天',fog:'有霧',rain:'有雨',snow:'下雪',storm:'雷雨'},
+ en:{clear:'Clear',night:'Clear',partly:'Partly cloudy',cloudy:'Cloudy',fog:'Fog',rain:'Rain',snow:'Snow',storm:'Thunderstorm'},
+ ja:{clear:'晴れ',night:'晴れ',partly:'晴れ時々曇り',cloudy:'曇り',fog:'霧',rain:'雨',snow:'雪',storm:'雷雨'},
+ ko:{clear:'맑음',night:'맑음',partly:'구름 조금',cloudy:'흐림',fog:'안개',rain:'비',snow:'눈',storm:'뇌우'}
+ };
+ function sky(code,day=true){
+   return code===0?(day?'clear':'night'):code<=2?'partly':code<=3?'cloudy':code<=48?'fog':code>=95?'storm':(code>=71&&code<=77)||code===85||code===86?'snow':'rain';
  }
+ function icon(parent,name){const n=node(parent,'em','');n.setAttribute('role','img');n.setAttribute('aria-label',(skies[locale]??skies.en)[name]);n.innerHTML='<svg viewBox="0 0 32 32">'+icons[name]+'</svg>';}
  const deg=v=>v==null?'—':Math.round(v)+'°';
+ // The date where the chosen city is, which can differ from the one here.
+ let cityDate=null;
+ function showDate(){
+   const box=board.querySelector('.date');if(!box||!cityDate)return;
+   const date=cityDate();if(box.dataset.date===date)return;
+   box.dataset.date=date;const day=new Date(date+'T12:00'),part=options=>day.toLocaleDateString(locale,options);
+   box.replaceChildren();node(box,'span',part({month:'long'}));node(box,'time',String(day.getDate())).dateTime=date;node(box,'span',part({weekday:'long'}));
+ }
  async function load(){
    const request=++seq;last=Date.now();places();cities.forEach(nameCity);board.textContent='…';
    const result=await api.weather({latitude:city.latitude,longitude:city.longitude});
@@ -114,23 +142,32 @@
    if(!result){last=0;board.textContent=cityName(city)+' · '+t[13];return;}
    const {current:c,hourly:h,daily:d}=result.data;
    board.replaceChildren();
-   const now=node(board,'div','');
-   const rest=' · '+c.time.slice(11)+(result.stale?' · '+t[14]:'');
-   node(now,'strong',cityName(city)+rest).dataset.rest=rest;
-   const temp=node(now,'h2','');node(temp,'span',symbol(c.weather_code,c.is_day));temp.append(' '+deg(c.temperature_2m));
-   node(now,'small',t[11]+' '+deg(c.apparent_temperature)+' · '+t[9]+' '+c.relative_humidity_2m+'%');
-   node(now,'small',t[10]+' '+Math.round(c.wind_speed_10m)+' km/h');
-   const hours=node(board,'div','');node(hours,'strong',t[7]);
-   const strip=node(hours,'div','');strip.className='hours';const start=h.time.findIndex(v=>v>c.time);
+   const box=name=>{const n=node(board,'div','');n.className=name;return n;};
+   const offset=result.data.utc_offset_seconds;
+   cityDate=()=>Number.isFinite(offset)?new Date(Date.now()+offset*1000).toISOString().slice(0,10):c.time.slice(0,10);
+   box('date');showDate();
+   const now=box('now'),state=sky(c.weather_code,c.is_day),rest=' · '+c.time.slice(11)+(result.stale?' · '+t[14]:'');
+   const place=node(now,'div','');place.className='place';
+   node(place,'strong',cityName(city)+rest).dataset.rest=rest;node(place,'small',(skies[locale]??skies.en)[state]);
+   icon(now,state);node(now,'h2',deg(c.temperature_2m));
+   const facts=node(now,'dl','');
+   [[t[11],deg(c.apparent_temperature)],[t[9],c.relative_humidity_2m+'%'],[t[10],Math.round(c.wind_speed_10m)+' km/h']].forEach(([name,value])=>{const fact=node(facts,'div','');node(fact,'dt',name);node(fact,'dd',value);});
+   const strip=box('hours');strip.setAttribute('role','group');strip.setAttribute('aria-label',t[7]);
+   const start=h.time.findIndex(v=>v>c.time);
    for(let i=start;i>=0&&i<Math.min(start+8,h.time.length);i++){
-     const hour=+h.time[i].slice(11,13),col=node(strip,'div',hour);
-     node(col,'em',symbol(h.weather_code[i],h.is_day?.[i]??(hour>=6&&hour<18)));node(col,'b',deg(h.temperature_2m[i]));
+     const hour=+h.time[i].slice(11,13),col=node(strip,'div','');node(col,'span',h.time[i].slice(11,16));
+     icon(col,sky(h.weather_code[i],h.is_day?.[i]??(hour>=6&&hour<18)));node(col,'b',deg(h.temperature_2m[i]));
    }
-   const days=node(board,'div','');node(days,'strong',t[8]);
+   const days=box('days');days.setAttribute('role','group');days.setAttribute('aria-label',t[8]);
+   const highs=d.temperature_2m_max.slice(0,4),lows=d.temperature_2m_min.slice(0,4),known=[...highs,...lows].filter(Number.isFinite),low=Math.min(...known),span=Math.max(...known)-low||1;
    d.time.slice(0,4).forEach((date,i)=>{
-     const line=node(days,'div',new Date(date+'T12:00').toLocaleDateString(locale,{weekday:'short'}));
-     if(date===c.time.slice(0,10)){line.className='today';line.setAttribute('aria-current','date');}
-     node(line,'b',symbol(d.weather_code[i])+' '+deg(d.temperature_2m_max[i])+' '+deg(d.temperature_2m_min[i]));
+     const row=node(days,'div','');node(row,'span',new Date(date+'T12:00').toLocaleDateString(locale,{weekday:'short'}));
+     if(date===c.time.slice(0,10)){row.className='today';row.setAttribute('aria-current','date');}
+     icon(row,sky(d.weather_code[i]));node(row,'small',deg(lows[i]));
+     // Where this day lies between the coldest and the warmest of these days.
+     const range=node(node(row,'i',''),'u','');
+     if(Number.isFinite(lows[i])&&Number.isFinite(highs[i])){range.style.left=(lows[i]-low)/span*100+'%';range.style.right=100-(highs[i]-low)/span*100+'%';}
+     node(row,'b',deg(highs[i]));
    });
  }
  const clock=q('.peek time');
@@ -139,6 +176,7 @@
    const now=new Date(),two=n=>String(n).padStart(2,'0');
    const parts=[now.toLocaleDateString(locale,{month:'short',day:'numeric',weekday:'short'}).replace('日週','日 週'),two(now.getHours())+':'+two(now.getMinutes())];
    parts.forEach((text,i)=>{if(clock.children[i].textContent!==text)clock.children[i].textContent=text;});
+   showDate();
  }
  // Checking every second keeps the minute right after sleep or a clock change.
  setInterval(tick,1000);
@@ -228,26 +266,34 @@
  // Runs after the panel has rendered and been translated, and uses its own functions for every number and status.
  function services(state){
    const say=NotchPanel.text(locale),translate=value=>QuotaI18n.translate(value,locale);
-   const items=state.settings.order.filter(id=>state.providers[id]&&cardNodes[id]&&state.settings.visible?.[id]!==false).map(id=>{
+   const items=state.settings.order.filter(id=>state.providers[id]&&cardNodes[id]&&!state.duplicates?.[id]&&state.settings.visible?.[id]!==false).map(id=>{
      const s=state.providers[id],expired=s.updatedAt&&Date.now()-Date.parse(s.updatedAt)>24*3600000;
      const all=s.enabled&&!expired?shownWindows(s):[],{w:paced,p}=paceData(id,all);
-     const label=w=>translate(w.group?(w.group==='Claude and GPT models'?'Claude／GPT':w.group==='Gemini Models'?'Gemini':w.group)+' · '+w.label.split(' · ').at(-1):QuotaPresentation.windowLabel(w.label));
-     const picked=NotchPanel.pickWindows(id,all,paced);
+     const groupName=group=>group==='Claude and GPT models'?'Claude／GPT':group==='Gemini Models'?'Gemini':group;
+     const label=w=>translate(w.group?groupName(w.group)+' · '+w.label.split(' · ').at(-1):QuotaPresentation.windowLabel(w.label));
+     const lines=NotchPanel.groupLines(all),picked=lines?all:NotchPanel.pickWindows(id,all,paced);
+     const shown=w=>({label:label(w),value:percent(w)+'%',tone:tone(w),reset:NotchPanel.resetText(w.resetsAt,locale),at:NotchPanel.resetTime(w.resetsAt,locale),left:translate(countdown(w.resetsAt))});
+     // agy turns the 5-hour limit off once the weekly one is used up.
+     const missing=(line,period)=>{const why=line.week?.usedPercent>=100?say.weekUsed:say.notReported;return {label:translate(groupName(line.group)+' · '+period),value:'–',tone:'idle',reset:why,at:'',left:''};};
+     const pacing=!!state.settings.pacing&&!!p;
      return {id,base:baseId(id),name:id==='gemini'?(state.settings.googleSource==='code_assist'?'Gemini':'Antigravity'):names[id],
        ok:s.enabled&&s.status==='ready'&&!expired,status:cardNodes[id].querySelector('.status-label').textContent,plan:s.reading?.plan??'',more:all.length-picked.length,busy:s.enabled&&s.status==='loading',
-       windows:picked.map(w=>({label:label(w),value:percent(w)+'%',tone:tone(w),reset:NotchPanel.resetText(w.resetsAt,locale),at:NotchPanel.resetTime(w.resetsAt,locale),left:translate(countdown(w.resetsAt))})),
+       lines:lines&&!pacing?lines.length:1,
+       windows:lines?lines.flatMap(line=>[line.short?shown(line.short):missing(line,'5 小時'),line.week?shown(line.week):missing(line,'每週')]):picked.map(shown),
+       unlimited:NotchPanel.noShortLimit(id,picked)?{label:translate('5 小時'),width:state.settings.remaining?'100%':'0%'}:null,
        title:all.map(w=>label(w)+' · '+percent(w)+'%').join('\n'),
        advice:p?say[p.unit]+' '+paceNumber(p.allowance)+'%':'',basis:p?label(paced)+' · '+say.reserve+' '+paceNumber(p.reserve)+'%':'',
-       pace:state.settings.pacing&&p?{...p,left:paceNumber(p.remaining)+'%'}:null};
+       pace:pacing?{...p,left:paceNumber(p.remaining)+'%'}:null};
    });
    const key=JSON.stringify([items,locale]);
    if(key===shownServices)return;
    shownServices=key;
    // The board grows with the number of services.
-   q('.quota-board').classList.toggle('tight',items.length>4);q('.quota-board').style.setProperty('--rows',items.length);
+   const rows=items.reduce((sum,item)=>sum+item.lines,0);
+   q('.quota-board').classList.toggle('tight',rows>4);q('.quota-board').style.setProperty('--rows',rows);
    q('.quota-board').replaceChildren(...items.map(item=>{
      const card=document.createElement('article'),head=node(card,'header',''),logo=document.createElement('img');
-     card.className='service'+(item.ok?'':' dim');card.dataset.provider=item.id;card.title=item.title;
+     card.className='service'+(item.ok?'':' dim');card.dataset.provider=item.id;card.title=item.title;card.style.setProperty('--lines',item.lines);
      const grip=node(card,'button','⠿');grip.className='grip';grip.title=translate('拖曳調整卡片順序');grip.setAttribute('aria-label',item.name+' · '+grip.title);enableReorder(grip,item.id,card);
      grip.onkeydown=e=>{const target=e.altKey&&items[items.findIndex(x=>x.id===item.id)+(e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:NaN)];if(target){e.preventDefault();moveProvider(item.id,target.id);render(state);q('.service[data-provider="'+item.id+'"] .grip')?.focus();}};
      logo.src='icons/'+item.base+'.svg';logo.alt='';head.append(logo);
@@ -261,12 +307,18 @@
        node(row,'span',item.basis);node(row,'b',item.pace.left);
        const bar=node(row,'div','');bar.className='pace-bar';fillPaceBar(bar,item.pace);
        const more=node(row,'button',translate('配速詳情 ›'));more.className='link';more.onclick=()=>cardNodes[item.id].querySelector('.pace-link').click();
-     }else item.windows.forEach(w=>{
+     }else{if(item.unlimited){
+       const row=node(area,'div','');row.className='window unlimited';row.title=say.noShortLimit;
+       node(row,'span',item.unlimited.label);
+       const sign=node(row,'b','');sign.setAttribute('role','img');sign.setAttribute('aria-label',say.noLimit);sign.innerHTML='<svg><use href="#i-infinity"/></svg>';
+       const track=node(row,'div','');track.className='meter';node(track,'i','').style.width=item.unlimited.width;
+       node(node(row,'small',''),'span',say.noLimit);
+     }item.windows.forEach(w=>{
        const row=node(area,'div','');row.className='window '+w.tone;row.title=w.label+' · '+w.value+'\n'+w.reset;
        node(row,'span',w.label.replace(/^GPT-[\d.]+-Codex-Spark · /i,'Spark · '));node(row,'b',w.value);
-       const track=node(row,'div','');track.className='meter';node(track,'i','').style.width=w.value;
+       const track=node(row,'div','');track.className='meter';node(track,'i','').style.width=w.tone==='idle'?'0':w.value;
        const reset=node(row,'small','');node(reset,'span',w.at?w.left:w.reset);if(w.at)node(reset,'span',w.at);
-     });
+     });}
      if(!item.windows.length&&!item.busy)fixButton(area,say.fix,'accounts');
      const actions=node(card,'div','');actions.className='actions';
      if(item.windows.length){

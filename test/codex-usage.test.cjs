@@ -84,3 +84,10 @@ test('a rate limit on the direct request is respected, other failures keep the f
   for(const respond of [()=>new Response('',{status:500}),()=>new Response('<html>'),()=>Response.json({}),()=>{throw Error('down');}])
     await assert.rejects(setup({rpc:{'account/read':offline()},respond}).usage.read(),{code:'network',message:'offline'});
 });
+test('one Codex account is known by its address and workspace together',async()=>{
+  const rpc={'account/read':account,'account/rateLimits/read':limits},key=async(auth,more=rpc)=>(await setup({rpc:more,auth}).usage.read()).accountKey;
+  const login=id=>({tokens:{access_token:jwt({exp:4e9,'https://api.openai.com/profile':{email:'person@example.test'}}),account_id:id}});
+  const one=await key(login('personal'));assert.ok(one);assert.equal(await key(login('personal')),one);
+  assert.equal(await key(login('personal'),{'account/read':offline()}),one,'the backup route agrees');
+  assert.notEqual(await key(login('team')),one);assert.equal(await key(null),undefined);
+});

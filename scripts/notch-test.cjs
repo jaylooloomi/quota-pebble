@@ -220,13 +220,18 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal(await board.isVisible(),true);assert.equal(await weather.isVisible(),false);
  assert.equal(await page.locator('#notch .places').isVisible(),false);
  assert.deepEqual([await tab('quota').getAttribute('aria-selected'),await tab('weather').getAttribute('aria-selected')],['true','false']);
- const cards=()=>board.locator('.service').evaluateAll(all=>all.map(n=>({id:n.dataset.provider,values:[...n.querySelectorAll('.window b')].map(b=>b.textContent),bars:[...n.querySelectorAll('.window i')].map(i=>i.style.width),resets:[...n.querySelectorAll('.window small')].map(s=>s.textContent),advice:n.querySelector('.advice')?.textContent??''})));
+ const cards=()=>board.locator('.service').evaluateAll(all=>all.map(n=>({id:n.dataset.provider,values:[...n.querySelectorAll('.window:not(.unlimited) b')].map(b=>b.textContent),bars:[...n.querySelectorAll('.window:not(.unlimited) i')].map(i=>i.style.width),resets:[...n.querySelectorAll('.window small')].map(s=>s.textContent),advice:n.querySelector('.advice')?.textContent??''})));
  const panel=()=>page.evaluate(()=>[...document.querySelectorAll('#cards .card')].filter(c=>!c.hidden).map(c=>({id:c.dataset.provider,values:[...c.querySelectorAll('.quota-number')].map(b=>b.textContent)})));
  const numbers=list=>Object.fromEntries(list.map(c=>[c.id,c.values]));
  const shown=await cards();console.log(JSON.stringify(shown));
  assert.deepEqual(shown.map(c=>c.id),['claude','codex','gemini']);
  assert.deepEqual(numbers(shown),numbers(await panel()));
  for(const c of shown){assert.ok(c.values.length);assert.deepEqual(c.bars,c.values);assert.ok(c.resets.every(Boolean));}
+ // Codex has no 5-hour limit in the demo: its row still lines up with the others.
+ const lines=()=>board.locator('.service').evaluateAll(all=>all.map(n=>[...n.querySelectorAll('.meter')].map(m=>{const r=m.getBoundingClientRect();return [Math.round(r.left),Math.round(r.width)];})));
+ const lined=await lines();assert.equal(lined.length,3);for(const line of lined)assert.deepEqual(line,lined[0]);
+ assert.equal(await board.locator('.service[data-provider="codex"] .unlimited i').evaluate(n=>n.style.width),'100%');
+ assert.equal(await board.locator('.unlimited').count(),1);await page.screenshot({path:path.join(dir,'codex-unlimited.png')});
  assert.ok(await board.locator('.meter').evaluateAll(all=>all.every(bar=>{const a=bar.getBoundingClientRect(),b=bar.firstElementChild.getBoundingClientRect();return Math.abs(a.left-b.left)<.5&&Math.abs(b.width/a.width*100-parseFloat(bar.firstElementChild.style.width))<1;})),'bars start at the left edge');
  assert.match(shown[0].advice,/^Suggested today: [\d.]+%$/);assert.match(shown[2].advice,/^Suggested per hour: [\d.]+%$/);
  await show({remaining:false});assert.deepEqual(numbers(await cards()),numbers(await panel()));
@@ -259,6 +264,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    codex:readyProvider('codex',[sample('spark5','GPT-5.3-Codex-Spark · 5 小時',40),sample('spark7','GPT-5.3-Codex-Spark · 7 天',80)]),
    gemini:readyProvider('gemini',[sample('g5','Claude · 5 小時',50,'Claude and GPT models'),sample('gw','Argon · 每週',60,'Gemini 4 Argon')])
  });
+ // Antigravity: two quotas of two limits each, and a limit it leaves out keeps its place.
  for(const width of [784,710,600,440]){
    await narrow.send('Emulation.setDeviceMetricsOverride',{width,height:680,deviceScaleFactor:1,mobile:false});
    await page.waitForTimeout(450);
@@ -268,7 +274,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
      assert.equal(await page.evaluate(()=>innerWidth),width);
      await page.screenshot({path:path.join(dir,key+'.png'),clip:{x:0,y:0,width,height:430}});
      const labels=board.locator('.window>span');
-     assert.equal(await labels.count(),6,key);
+     assert.equal(await labels.count(),8,key);assert.equal(await board.locator('[data-provider=gemini] .window.idle').count(),2,key);
      assert.deepEqual(await labels.evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth||
        n.scrollHeight>n.clientHeight||n.closest('.window').offsetHeight>n.closest('.service').clientHeight).map(n=>[n.textContent,n.scrollWidth,n.clientWidth,n.scrollHeight,n.clientHeight])),[],key);
      const spark=await board.locator('[data-provider=codex] .window>span').allTextContents();
@@ -379,6 +385,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.deepEqual(await page.evaluate(async order=>{await window.quota.settings({order});return (await window.quota.getState()).settings.order;},[...added,'claude','codex','gemini']),[...added,'claude','codex','gemini']);
  await show({order:['claude','codex','gemini',...added]});
  assert.equal(await page.evaluate(id=>{const own=state.providers.codex.status;state.providers.codex.status='stale';renderCompact(id,'codex');const healthy=document.querySelector('.compact-provider.codex .mini-logo').getAttribute('src');state.providers.codex.status=own;return healthy;},added[0]),'icons/codex.svg');
+ // Two logins to one account are one row; the account page still has both, so that one can be removed.
+ await app.evaluate((_,{copy,providers})=>{global.testProviders=providers;global.testRoot={duplicates:{[copy]:'gemini'}};},{copy:added[1],providers:{
+   gemini:readyProvider('gemini',[sample('gw','Gemini Models · 每週',2,'Gemini Models'),sample('g5','Gemini Models · 5 小時',1,'Gemini Models'),sample('cw','Claude and GPT models · 每週',100,'Claude and GPT models')])}});
+ for(const locale of ['en','ja','ko','zh-TW']){
+   await show({locale});const f=await fits();assert.deepEqual([f.over,f.bar<=2,f.rows,f.inside],[[],true,true,true],'copy '+locale);
+   assert.equal(await board.locator('.service').count(),7);assert.equal(await board.locator('[data-provider="'+added[1]+'"]').count(),0);
+ }
+ assert.deepEqual(await board.locator('[data-provider=gemini] .window').evaluateAll(all=>all.map(n=>[n.querySelector('span').textContent,n.querySelector('b').textContent])),
+   [['Gemini · 5 小時','99%'],['Gemini · 每週','98%'],['Claude／GPT · 5 小時','–'],['Claude／GPT · 每週','0%']]);
+ assert.match(await board.locator('[data-provider=gemini] .idle').getAttribute('title'),/每週額度用完/);
+ assert.equal(await page.locator('.compact-provider.gemini .account-count').textContent(),'1/2');await shot('antigravity-lines');
+ await tab('accounts').click();const copyCard=page.locator('#cards .card[data-provider="'+added[1]+'"]');
+ assert.equal(await copyCard.locator('.status-label').textContent(),'重複帳號');assert.match(await copyCard.locator('.connection-status').getAttribute('title'),/和 Antigravity 是同一個帳號/);
+ assert.equal(await copyCard.locator('.remove-account').isVisible(),true);await shot('accounts-copy');await tab('quota').click();
+ await app.evaluate(()=>{global.testProviders=undefined;global.testRoot=undefined;});await show({locale:'zh-TW'});
  // A long name stays clear of the buttons beside it.
  for(const [i,name] of ['Antigravity 個人','Personal account no. 1','很長很長的工作帳號名稱測試'].entries())assert.equal((await page.evaluate(([id,name])=>window.quota.renameAccount(id,name),[added[i],name])).ok,true);
  await tab('accounts').click();await page.waitForTimeout(430);await shot('accounts-long');
@@ -391,16 +412,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  assert.equal(await tab('weather').evaluate(n=>n===document.activeElement),true);
  await page.keyboard.press('ArrowRight');assert.equal(await board.isVisible(),true);
  await tab('weather').click();await page.waitForSelector('.weather-board h2');assert.equal(await board.isVisible(),false);await shot('weather-now');await page.waitForTimeout(250);await shot('wide');
- assert.equal(await page.locator('#notch em').count(),8);
- assert.deepEqual(await page.locator('#notch .weather-board>div:last-child>div').evaluateAll(rows=>rows.map(r=>r.classList.contains('today'))),[true,false,false,false]);
+ assert.equal(await page.locator('#notch .hours em').count(),8);
+ assert.deepEqual(await page.locator('#notch .weather-board .days>div').evaluateAll(rows=>rows.map(r=>r.classList.contains('today'))),[true,false,false,false]);
  assert.equal(await page.locator('#notch .hours>div').count(),8);
  assert.equal(await page.locator('#notch .weather-board').evaluate(n=>n.scrollHeight<=n.clientHeight),true);
  assert.equal(await page.locator('#notch .today').getAttribute('aria-current'),'date');
+ // The date is the largest thing on the page and stands to the left of everything else.
+ assert.deepEqual(await page.locator('#notch .date').evaluate(n=>[...n.children].map(c=>c.textContent)),['May','11','Monday']);
+ assert.equal(await page.locator('#notch .weather-board').evaluate(n=>{const left=n.querySelector('.date').getBoundingClientRect().right,size=e=>parseFloat(getComputedStyle(e).fontSize),day=size(n.querySelector('.date time'));return [...n.querySelectorAll('.now,.hours,.days')].every(e=>e.getBoundingClientRect().left>=left)&&[...n.querySelectorAll('h2,strong,b,span')].every(e=>size(e)<day);}),true);
  for(const locale of ['zh-TW','ja','ko','en']){
    await page.evaluate(lang=>window.quota.settings({locale:lang}),locale);
    await page.waitForSelector('#notch .weather-board h2');
-   assert.equal(await page.locator('#notch .weather-board').evaluate(n=>n.scrollWidth<=n.clientWidth),true);
+   assert.equal(await page.locator('#notch .weather-board').evaluate(n=>n.scrollWidth<=n.clientWidth&&[...n.querySelectorAll('strong,small,dt,dd,.days span')].every(e=>e.scrollWidth<=e.clientWidth)),true,'cut-off text in '+locale);
+   await shot('weather-'+locale);
  }
+ // The hours keep apart and the page fits at every width.
+ const sizes=await page.context().newCDPSession(page);
+ for(const width of [784,783,710,560,440]){
+   await sizes.send('Emulation.setDeviceMetricsOverride',{width,height:680,deviceScaleFactor:1,mobile:false});await page.waitForTimeout(250);
+   assert.deepEqual(await page.locator('#notch .weather-board').evaluate(n=>{const hours=[...n.querySelectorAll('.hours span')].map(e=>e.getBoundingClientRect());return [n.scrollWidth<=n.clientWidth,n.scrollHeight<=n.clientHeight,hours.every((r,i)=>!i||r.left>=hours[i-1].right+3)];}),[true,true,true],'weather at '+width);
+ }
+ await sizes.send('Emulation.clearDeviceMetricsOverride');await sizes.detach();
  await show({locale:'en'});await page.locator('.places button').nth(1).click();
  await page.getByText('Tokyo · Offline').waitFor();
  await page.locator('.places button').last().click();await page.fill('#notch .sky input','London');await page.press('#notch .sky input','Enter');await page.click('#notch .sky form div button');

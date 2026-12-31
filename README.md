@@ -32,7 +32,7 @@ Weather requests send the selected city's coordinates to Open-Meteo. Searching f
 
 ### Several accounts
 
-Add several Claude, Codex and Antigravity accounts, up to 20 in total. Their quotas show at the same time, with no switching.
+Add several Claude, Codex and Antigravity accounts, up to 20 in total. Their quotas show at the same time, with no switching. Antigravity shows a line for Gemini and one for its Claude and GPT quota. If two sign-ins turn out to be one account, the quota page shows it once and the account page marks the copy, so you can switch or remove it.
 
 <p align="center"><img src="docs/readme-notch/add-account-en.png" width="650" alt="Choosing Claude, Codex or Antigravity for a new account"></p>
 

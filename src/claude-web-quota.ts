@@ -90,7 +90,8 @@ export class ClaudeWebQuota {
       const plan=selectPlan([organization.plan,claudeWebPlan(memberOrg),teamSeat])
         ??selectPlan([organization.capability,capabilityPlan(memberOrg)])
         ??(legacyPro?'Pro':null);
-      const reading={...parseClaude(data,plan),source:CLAUDE_SOURCE,identityKey:createHash('sha256').update(`${accountId}:${org}`).digest('hex')};
+      const identityKey=createHash('sha256').update(`${accountId}:${org}`).digest('hex');
+      const reading={...parseClaude(data,plan),source:CLAUDE_SOURCE,identityKey,accountKey:identityKey};
       this.cached={at:this.now(),org,reading};return reading;
     })();this.pending=job;void job.finally(()=>{this.pending=undefined;}).catch(()=>{});return job;
   }

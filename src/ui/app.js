@@ -24,7 +24,7 @@ let paceDetailsProvider=null;
 let quotaPanelHeight=480;
 const compactShown={claude:'claude',gemini:'gemini',codex:'codex'};
 let compactHovered=false,compactFocused=false,compactNext=Date.now()+5000;
-function compactAccounts(base){return [base,...(state?.settings.order??[]).filter(id=>isExtra(id)&&baseId(id)===base)].filter(id=>state?.providers[id]&&state.settings.visible?.[id]!==false);}
+function compactAccounts(base){return [base,...(state?.settings.order??[]).filter(id=>isExtra(id)&&baseId(id)===base)].filter(id=>state?.providers[id]&&!state.duplicates?.[id]&&state.settings.visible?.[id]!==false);}
 function advanceCompact(bases=Object.keys(compactShown)){
   bases=bases.filter(base=>compactAccounts(base).length>1);if(!bases.length)return;
   for(const base of bases){const accounts=compactAccounts(base);compactShown[base]=accounts[(Math.max(0,accounts.indexOf(compactShown[base]))+1)%accounts.length];}
@@ -285,6 +285,10 @@ function renderCard(id){
   if(expired)status='資料過期';if(auth?.pending)status=auth.phase==='web_login'?'等待登入':auth.codeRequired?'等待授權碼':auth.phase==='syncing'?'同步中':'連接中';
   card.querySelector('.status-label').textContent=status;
   if(disconnected)card.querySelector('.status-label').textContent='已中斷連接';
+  // The account page keeps the copy, so that it can be switched or removed.
+  const original=!auth?.pending&&state.duplicates?.[id];card.classList.toggle('duplicate',!!original);
+  if(original)card.querySelector('.status-label').textContent='重複帳號';
+  card.querySelector('.connection-status').title=original?`和 ${original==='gemini'?'Antigravity':names[original]} 是同一個帳號，額度頁只顯示一次`:'管理帳號連接';
   const updated=card.querySelector('.updated');updated.textContent=elapsed(s.updatedAt);updated.title=s.error??(s.updatedAt?new Date(s.updatedAt).toLocaleString():'尚未同步');
   const container=card.querySelector('.quota-windows');container.replaceChildren();container.classList.toggle('single',windows.length===1);container.classList.toggle('many',windows.length>2);container.hidden=!windows.length;
   for(const w of windows){

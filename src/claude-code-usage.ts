@@ -76,7 +76,7 @@ export class ClaudeCodeUsage {
     this.strikes = Math.max(0, this.strikes - 1);
     if ((await this.account())?.identity !== account.identity || (await this.login())?.accessToken !== login.accessToken) throw new ProviderError('network', 'Claude 帳號剛切換，稍後會自動重試');
     // One `source` for both login routes keeps the trend in one line; `via` is what people see.
-    return { ...parseClaude(data, typeof login.subscriptionType === 'string' ? login.subscriptionType : null), source: CLAUDE_SOURCE, via: 'Claude Code 登入 · 官方用量端點', identityKey: account.identity };
+    return { ...parseClaude(data, typeof login.subscriptionType === 'string' ? login.subscriptionType : null), source: CLAUDE_SOURCE, via: 'Claude Code 登入 · 官方用量端點', identityKey: account.identity, accountKey: account.identity };
   }
 }
 export const CLAUDE_SOURCE = 'Claude 網頁 · 非公開配額端點';

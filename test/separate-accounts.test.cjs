@@ -249,3 +249,12 @@ test('locked Antigravity login gives actionable message and preserves the origin
   await assert.rejects(signIn(agy(home),'25'),/解除鎖定/);
   assert.ok(fs.readFileSync(file,'utf8')==='15');
 });
+test('two Antigravity folders with one Google account are recognised as the same',async()=>{
+  const homes=[temp(),temp(),temp()],accounts=homes.map(home=>agy(home));
+  try{
+    await Promise.all(accounts.map((a,i)=>signIn(a,['20','20','30'][i])));
+    const [a,b,c]=await Promise.all(accounts.map(x=>x.read('gemini')));
+    assert.ok(a.accountKey);assert.equal(a.accountKey,b.accountKey);assert.notEqual(a.accountKey,c.accountKey);
+    assert.notEqual(a.identityKey,b.identityKey,'their history stays apart');
+  }finally{await Promise.all(homes.map(remove));}
+});

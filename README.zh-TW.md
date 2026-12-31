@@ -32,7 +32,7 @@
 
 ### 多組帳號
 
-Claude、Codex 和 Antigravity 都能新增多組帳號，合計最多 20 組，額度同時顯示，不必切換。
+Claude、Codex 和 Antigravity 都能新增多組帳號，合計最多 20 組，額度同時顯示，不必切換。Antigravity 會分兩行顯示 Gemini 與 Claude／GPT 的額度。若兩組登入其實是同一個帳號，額度頁只顯示一次，並在帳號頁標示「重複帳號」，方便切換或移除。
 
 <p align="center"><img src="docs/readme-notch/add-account-zh-TW.png" width="650" alt="新增帳號時選擇 Claude、Codex 或 Antigravity"></p>
 
