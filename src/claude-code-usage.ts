@@ -32,7 +32,7 @@ export class ClaudeCodeUsage {
     } catch { return null; }
   }
   async signedIn() { return !!(await this.login())?.accessToken; }
-  async expired() { const until = (await this.login())?.expiresAt; return Number.isFinite(until) && until <= this.now(); }
+  async expired(withinMs = 0) { const until = (await this.login())?.expiresAt; return Number.isFinite(until) && until <= this.now() + withinMs; }
   private async login(): Promise<any> {
     try { const login = JSON.parse(await readFile(path.join(this.places.directory(), '.credentials.json'), 'utf8')).claudeAiOauth; if (login?.accessToken) return login; } catch { /* Keychain below. */ }
     const service = this.places.keychain?.();

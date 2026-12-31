@@ -90,6 +90,7 @@ export class Accounts {
   // A sign-in in progress has no login to read yet.
   async tick(manual=false){await Promise.all([...this.entries.values()].filter(e=>!e.connections.states[e.kind]?.pending).map(e=>e.poller.refresh(e.kind,manual)));}
   async hello(id:string,cwd:string){const e=this.entry(id);if(e.kind!=='claude'||!e.profile.enabled||e.connections.states.claude?.pending||!e.service.hello)throw new ProviderError('auth','此帳號暫時無法執行 Hello');await e.service.hello(cwd);}
+  async helloWouldRenew(id:string){const e=this.entry(id);return e.service instanceof Providers&&await e.service.helloWouldRenew();}
   // Only Claude Code renews its login, and only when the user asks for a run of it.
   async renewClaude(id:unknown,cwd:string){
     const e=this.entry(id),service=e.service;let failed:unknown;
