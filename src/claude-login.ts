@@ -20,10 +20,12 @@ export class ClaudeLogin {
   private child: ChildProcessWithoutNullStreams | null = null;
   private codeRequired = false;
   private cancel: (() => void) | null = null;
+  cancelled = false;
   private verificationTimer: NodeJS.Timeout | null = null;
   private clearOutput: (() => void) | null = null;
   private verificationExpired: (() => void) | null = null;
-  constructor(private command = () => findCli('claude'), private verificationTimeoutMs = 60_000) {}
+  // `exited`: only report the end once the process is gone, so that its folder can be removed.
+  constructor(private command = () => findCli('claude'), private verificationTimeoutMs = 60_000, private exited = false) {}
   async start(progress: (value: LoginProgress) => void, timeoutMs = 300_000, completed?:()=>Promise<boolean>): Promise<void> {
     if (this.child) throw new ProviderError('auth', 'Claude 登入正在進行中');
     const cmd = this.command();
@@ -37,9 +39,16 @@ export class ClaudeLogin {
         if (this.verificationTimer) clearTimeout(this.verificationTimer);
         this.verificationTimer = null; this.clearOutput = null; this.verificationExpired = null;
         this.child = null; this.cancel = null; this.codeRequired = false;
-        child.kill(); error ? reject(error) : resolve();
+        const settle = () => { clearTimeout(force); error ? reject(error) : resolve(); };
+        let force: NodeJS.Timeout | undefined;
+        if (this.exited && child.pid && child.exitCode === null && child.signalCode === null) {
+          child.once('exit', settle);
+          force = setTimeout(() => { child.kill('SIGKILL'); }, 2000);
+        }
+        child.kill();
+        if (!force) settle();
       };
-      this.cancel = () => finish(new ProviderError('auth', 'Claude 登入已取消'));
+      this.cancel = () => { this.cancelled = true; finish(new ProviderError('auth', 'Claude 登入已取消')); };
       this.verificationExpired = () => finish(new ProviderError('auth', '授權碼驗證逾時，請重新登入取得新授權碼。'));
       this.clearOutput = () => { output = ''; };
       const timer = setTimeout(() => finish(new ProviderError('auth', 'Claude 登入逾時，請重新連接')), timeoutMs);

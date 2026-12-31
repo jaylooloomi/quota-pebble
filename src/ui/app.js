@@ -131,13 +131,16 @@ function ready(s){return s.enabled&&s.status==='ready'&&s.reading&&(!s.updatedAt
 function sourceFor(id){
   if(id==='gemini')return state.settings.googleSource==='antigravity'?'透過官方 agy 指令讀取 Antigravity 配額，沿用既有登入；讀不到時改讀執行中的 Antigravity。這不是 Gemini 網頁版或企業 Code Assist 額度。':'企業 Code Assist OAuth 配額；個人版請選擇 Antigravity 來源。';
   if(id!=='gemini'&&baseId(id)==='gemini')return '透過官方 agy 指令讀取這組帳號的配額；登入保存在獨立資料夾。';
-  return baseId(id)==='codex'?'官方 Codex app-server · account/rateLimits/read。由 Codex CLI 管理 ChatGPT 帳號授權。':state.claudeQuotaSource==='web'?id==='claude'?'沿用 Claude Code 的登入；過期時改用同一帳號的 Chrome 登入。每 15 分鐘更新配額。':'使用 Chrome 登入，完成後自動關閉專用視窗並同步；每 15 分鐘更新配額。':'官方 Claude Code 管理登入，讀取本機授權後查詢 Claude OAuth 用量端點。';
+  return baseId(id)==='codex'?'官方 Codex app-server · account/rateLimits/read。由 Codex CLI 管理 ChatGPT 帳號授權。':isExtra(id)&&!chromeLogin(id)?'官方 Claude Code 用獨立資料夾登入，Pebble 只讀取這份登入；每 15 分鐘更新配額。':state.claudeQuotaSource==='web'?id==='claude'?'沿用 Claude Code 的登入；過期時改用同一帳號的 Chrome 登入。每 15 分鐘更新配額。':'使用 Chrome 登入，完成後自動關閉專用視窗並同步；每 15 分鐘更新配額。':'官方 Claude Code 管理登入，讀取本機授權後查詢 Claude OAuth 用量端點。';
 }
 function startLogin(id){confirmLogout=null;activeDetail=id;settingsOpen=false;render(state);if(!state.auth[id]?.pending)void api.login(id);}
+const chromeLogin=id=>!!state.accounts?.find(a=>a.id===id)?.web;
+// Pebble only reads the login of Claude Code. Once it has expired, Claude Code has to run once.
+const expiredLogin=(id,s)=>isExtra(id)&&baseId(id)==='claude'&&s.enabled&&s.errorCode==='waiting'&&/已過期/.test(s.error??'');
 // Where an account's login lives: this computer's own, one kept apart, or a Chrome sign-in.
 function accountOrigin(id,s){
   const claude=baseId(id)==='claude';if(!s.reading)return '';
-  if(isExtra(id))return claude?'Chrome 登入':'獨立登入';
+  if(isExtra(id))return claude&&chromeLogin(id)?'Chrome 登入':'獨立登入';
   return claude&&!s.reading.via?'Chrome 登入':'本機登入';
 }
 const notched=()=>document.body.classList.contains('notched');
@@ -149,7 +152,11 @@ function accountMenu(id,card){
   menu.className='account-menu';menu.popover='auto';usage.className='account-usage';
   const origin=document.createElement('span');origin.className='account-origin';card.querySelector('.provider-identity').append(origin);
   menu.append(...['.account-switch','.rename-account','.account-logout','.remove-account'].map(name=>card.querySelector(name)).filter(Boolean));
-  signIn.className='account-signin';signIn.type='button';signIn.onclick=()=>signIn.dataset.reconnect?startLogin(id):card.querySelector('.account-switch').click();
+  signIn.className='account-signin';signIn.type='button';signIn.onclick=()=>{
+    if(signIn.dataset.action==='renew')void renewLogin(id);
+    else if(signIn.dataset.action)startLogin(id);
+    else card.querySelector('.account-switch').click();
+  };
   more.className='account-more';more.type='button';more.textContent='⋯';more.setAttribute('aria-haspopup','true');more.setAttribute('data-localized-text','');
   // The press that closes an open menu must not open it again.
   let wasOpen=false;more.onpointerdown=()=>{wasOpen=menu.matches(':popover-open');};
@@ -164,13 +171,25 @@ function accountMenu(id,card){
   menu.addEventListener('click',event=>{if(event.target.closest('button')&&menu.matches(':popover-open'))menu.hidePopover();});
   actions.prepend(usage,signIn,more,menu);
 }
+const renewing=new Set(),renewFailed=new Map();
+async function renewLogin(id){
+  if(renewing.has(id))return;
+  renewing.add(id);render(state);let result;
+  try{result=await api.renewClaude(id);}catch{result={ok:false,message:'登入無法更新，請重新登入'};}
+  renewing.delete(id);
+  if(result.ok)renewFailed.delete(id);else renewFailed.set(id,result.message);
+  render(await api.getState());
+}
 function renderAccountRow(id,s,auth,disconnected){
   const card=cardNodes[id],signIn=card.querySelector('.account-signin'),usage=card.querySelector('.account-usage');
   const more=card.querySelector('.account-more');more.title=window.QuotaI18n.translate('更多操作',state.settings.locale);more.setAttribute('aria-label',`${names[id]} · ${more.title}`);
-  signIn.hidden=!auth?.pending&&!(s.status==='signed_out'||s.errorCode==='auth');
-  signIn.textContent=auth?.pending?card.querySelector('.account-switch').textContent:disconnected?'重新連接':s.status==='signed_out'?'登入帳號':'重新登入';
-  if(disconnected&&!auth?.pending)signIn.dataset.reconnect='1';else delete signIn.dataset.reconnect;
-  signIn.disabled=!disconnected&&card.querySelector('.account-switch').disabled;
+  const expired=expiredLogin(id,s);if(!expired)renewFailed.delete(id);
+  const action=auth?.pending?'':disconnected?'reconnect':expired?renewFailed.has(id)?'login':'renew':chromeLogin(id)&&ready(s)?'login':'';
+  signIn.hidden=!auth?.pending&&!action&&!(s.status==='signed_out'||s.errorCode==='auth');
+  signIn.textContent=auth?.pending?card.querySelector('.account-switch').textContent:disconnected?'重新連接':action==='renew'?(renewing.has(id)?'更新中…':'更新登入'):action==='login'&&!expired?'改用獨立登入':s.status==='signed_out'?'登入帳號':'重新登入';
+  signIn.dataset.action=action;
+  signIn.title=action==='renew'?window.QuotaI18n.translate('用這個帳號送出一句 Hello，讓 Claude Code 更新登入',state.settings.locale):renewFailed.get(id)??'';
+  signIn.disabled=renewing.has(id)||!disconnected&&card.querySelector('.account-switch').disabled;
   card.querySelector('.account-origin').textContent=accountOrigin(id,s);
   const all=ready(s)?shownWindows(s).filter(w=>!w.scoped&&(!w.group||/^gemini/i.test(w.group))):[];
   usage.replaceChildren(...[[/^five_hour$|5 小時/,'5 小時'],[/^seven_day$|每週$|7 天/,'每週']].flatMap(([kind,label])=>{
@@ -243,7 +262,7 @@ function makeCards(){
     grip.addEventListener('keydown',event=>{if(!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key))return;const order=state.settings.order,index=order.indexOf(id),target=order[index+(event.key==='ArrowUp'?-1:1)];if(target){event.preventDefault();moveProvider(id,target);grip.focus();}});
     card.querySelector('.connection-status').addEventListener('click',()=>{activeDetail=activeDetail===id?null:id;render(state);});
     card.querySelector('.close-connection').addEventListener('click',()=>{activeDetail=null;render(state);});
-      card.querySelector('.connect-primary').addEventListener('click',()=>{if(state.auth[id]?.pending){startLogin(id);return;}const s=state.providers[id];if(baseId(id)==='claude'&&s.errorCode==='rate_limit'){void api.openProvider('claude');return;}if(s.status==='unavailable'&&!/429|限制查詢|查詢頻率/.test(s.error??''))void api.refresh();else startLogin(id);});
+      card.querySelector('.connect-primary').addEventListener('click',()=>{if(state.auth[id]?.pending){startLogin(id);return;}const s=state.providers[id];if(baseId(id)==='claude'&&s.errorCode==='rate_limit'){void api.openProvider('claude');return;}if(expiredLogin(id,s)){if(renewFailed.has(id))startLogin(id);else void renewLogin(id);return;}if(s.status==='unavailable'&&!/429|限制查詢|查詢頻率/.test(s.error??''))void api.refresh();else startLogin(id);});
     card.querySelector('.continue-claude-login').addEventListener('click',()=>api.continueClaudeLogin(id));
     card.querySelector('.login').addEventListener('click',()=>{if(baseId(id)==='claude'&&state.providers[id].errorCode==='rate_limit'&&!state.auth[id]?.pending){void api.openProvider('claude');return;}startLogin(id);});
     card.querySelector('.quota-details-link').addEventListener('click',()=>{window.UsageTrends.close();quotaDetailsProvider=id;quotaDetailsOpen=true;activeDetail=null;settingsOpen=false;footerPopover=null;render(state);});
@@ -288,7 +307,7 @@ function renderConnection(id,s,auth){
   const details=card.querySelector('.connection-details');details.hidden=activeDetail!==id;
   card.classList.toggle('details-open',!details.hidden);
   card.querySelector('.connection-status').setAttribute('aria-expanded',String(!details.hidden));
-  card.querySelector('.connection-description').textContent=isExtra(id)&&baseId(id)!=='claude'?'登入獨立保存，不會更改你目前的帳號。':id==='codex'?'登入要監控的 ChatGPT 訂閱帳號，可與 Claude、Gemini 使用不同帳號。':antigravity?'沿用 Antigravity 的 Google 帳號，讀取 Gemini 配額資訊。':`連接你的 ${id==='gemini'?'Google':names[id]} 帳號以讀取配額資訊。`;
+  card.querySelector('.connection-description').textContent=isExtra(id)?'登入獨立保存，不會更改你目前的帳號。':id==='codex'?'登入要監控的 ChatGPT 訂閱帳號，可與 Claude、Gemini 使用不同帳號。':antigravity?'沿用 Antigravity 的 Google 帳號，讀取 Gemini 配額資訊。':`連接你的 ${id==='gemini'?'Google':names[id]} 帳號以讀取配額資訊。`;
   card.querySelector('.connection-account h4').textContent=baseId(id)==='claude'?'Claude Code':baseId(id)==='codex'?'Codex':isExtra(id)?'Antigravity':antigravity?'Antigravity · Gemini':'Google Code Assist';
   const phase=auth?.phase;
   card.querySelector('.continue-claude-login').hidden=phase!=='web_login'||!!auth?.automatic;
@@ -309,6 +328,7 @@ function renderConnection(id,s,auth){
   card.querySelector('.connect-primary').hidden=false;
   if(limited&&!auth?.pending){for(const button of [card.querySelector('.login'),card.querySelector('.connect-primary')])button.textContent=`登入 ${id==='gemini'?'Google':names[id]}（管理授權） →`;}
   if(limited&&!auth?.pending&&baseId(id)==='claude')for(const button of [card.querySelector('.login'),card.querySelector('.connect-primary')])button.textContent='查看官方配額 ↗';
+  else if(expiredLogin(id,s)&&!auth?.pending){const entry=card.querySelector('.connect-primary');entry.disabled=renewing.has(id);entry.textContent=renewing.has(id)?'更新中…':renewFailed.has(id)?'重新登入':'更新登入';}
   else if(s.status==='unavailable'&&!auth?.pending)card.querySelector('.connect-primary').textContent='重新同步';
   else if(s.status==='loading'&&!auth?.pending){card.querySelector('.connect-primary').textContent='同步中…';card.querySelector('.connect-primary').disabled=true;}
   card.querySelector('.connection-note').textContent=limited?`目前限制的是配額查詢，不代表已登出。可登入或更新授權；重新登入不會解除限流。${retryLabel(s)||'冷卻後自動重試'}。`:'登入完成後自動更新，不必手動查用量。';
@@ -318,7 +338,7 @@ function renderConnection(id,s,auth){
   card.querySelector('.auth-code-form').hidden=!auth?.pending||!auth?.codeRequired;
   card.querySelector('.reopen-login').hidden=!auth?.pending||!auth?.canReopen||phase==='syncing';
   card.querySelector('.provider-link').hidden=!s.reading;
-  card.querySelector('.setup-links').hidden=baseId(id)==='gemini'||!s.error?.includes('CLI');
+  card.querySelector('.setup-links').hidden=baseId(id)==='gemini'||![s.error,auth?.phase==='error'?auth.message:'',renewFailed.get(id)].some(text=>text?.includes('CLI'));
   card.querySelector('.source p').textContent=s.reading?.via||s.reading?.source||sourceFor(id);
 }
 function renderCard(id){
@@ -348,6 +368,7 @@ function renderCard(id){
   if(expired)status='資料過期';if(auth?.pending)status=auth.phase==='web_login'?'等待登入':auth.codeRequired?'等待授權碼':auth.phase==='syncing'?'同步中':'連接中';
   card.querySelector('.status-label').textContent=status;
   if(disconnected)card.querySelector('.status-label').textContent='已中斷連接';
+  if(expiredLogin(id,s)&&!auth?.pending)card.querySelector('.status-label').textContent='登入已過期';
   // The account page keeps the copy, so that it can be switched or removed.
   const original=!auth?.pending&&state.duplicates?.[id];card.classList.toggle('duplicate',!!original);
   if(original&&s.status==='ready'&&!expired)card.querySelector('.status-label').textContent='重複帳號';
@@ -374,7 +395,7 @@ function renderCard(id){
   if(paceMode&&windows.length)container.hidden=true;
   const empty=card.querySelector('.empty-state');empty.hidden=!!windows.length;
   card.querySelector('.empty-title').textContent=!s.enabled?'已暫停此來源':auth?.pending?(auth.codeRequired?'等待授權碼':auth.phase==='syncing'?'連接完成，正在同步…':'等待帳號連接…'):s.status==='signed_out'?'連接你的帳號':s.status==='loading'?'正在讀取配額…':expired?'資料已過期':limited?'配額服務暫時限流':'暫時無法取得配額';
-  const errorText=limited?['服務回覆 HTTP 429',retryLabel(s)].filter(Boolean).join(' · '):s.error?[s.error,retryLabel(s)].filter(Boolean).join(' · '):'';
+  const errorText=limited?['服務回覆 HTTP 429',retryLabel(s)].filter(Boolean).join(' · '):s.error?[s.error,expiredLogin(id,s)?'':retryLabel(s)].filter(Boolean).join(' · '):'';
   card.querySelector('.empty-message').textContent=!s.enabled?'在設定中開啟來源即可恢復同步。':auth?.pending||auth?.phase==='error'?auth.message:errorText||'完成連接後，配額會自動出現在這裡。';
   if(disconnected){card.querySelector('.empty-title').textContent='已中斷連接';card.querySelector('.empty-message').textContent='Antigravity 仍保持登入，可在帳號頁重新連接。';}
   card.querySelector('.empty-message').title=s.error??'';

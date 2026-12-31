@@ -729,4 +729,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    record('failure',{line,failures,kind:error.name});
    throw new Error('Notch '+error.name+' at line '+line);
  }finally{clearInterval(sampling);await app.close();}
+ // CI starts this file only. Elsewhere the two run side by side.
+ if(process.env.CI&&!process.argv.includes('--startup-only'))require('./notch-claude-accounts-test.cjs');
 })().catch(e=>{console.error(/^Notch \w+ at line \d+$/.test(e.message)?e.message:'Notch test failed');process.exitCode=1});

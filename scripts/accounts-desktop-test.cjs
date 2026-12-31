@@ -1,7 +1,7 @@
 const {_electron:electron}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
 (async()=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'pebble-multi-'));
-  const env={...process.env,QUOTA_TEST_DATA:dir,CLAUDE_CONFIG_DIR:path.join(dir,'primary')};delete env.ELECTRON_RUN_AS_NODE;
+  const env={...process.env,QUOTA_TEST_DATA:dir,CLAUDE_CONFIG_DIR:path.join(dir,'primary'),QUOTA_TEST_NODE:process.execPath};delete env.ELECTRON_RUN_AS_NODE;
   await fs.writeFile(path.join(dir,'preferences.json'),JSON.stringify({taskCompletionNotifications:false,compactTaskSummary:false,morningHelloEnabled:false}));
   const launch=()=>electron.launch({args:['scripts/accounts-e2e-main.cjs','--test-mode'],env});
   let app=await launch();
@@ -9,23 +9,23 @@ const {_electron:electron}=require('playwright'),assert=require('node:assert/str
     let page=await app.firstWindow();page.setDefaultTimeout(8000);const errors=[];page.on('pageerror',e=>errors.push(e.stack));
     await page.waitForFunction(()=>!!document.querySelector('.card.claude'));await page.locator('#toggle').click();
     await page.locator('#tab-accounts').click();
-    const add=async name=>{
+    const add=async(name,code)=>{
       await page.locator('#add-account-toggle').click();await page.locator('input[name=provider][value=claude]').check();await page.locator('#account-label').fill(name);await page.locator('#add-account-form button[type="submit"]').click();
       const state=await page.evaluate(()=>window.quota.getState()),id=state.accounts.find(a=>a.label===name).id,card=page.locator(`[data-provider="${id}"]`);
-      assert.equal(await card.locator('.auth-code-form').isVisible(),false);
+      await card.locator('.auth-code-form').waitFor();await card.locator('.auth-code-form input').fill(code);await card.locator('.auth-code-form button').first().click();
       await page.waitForFunction(id=>document.querySelector(`[data-provider="${id}"]`).classList.contains('ready'),id);
       if(await card.locator('.close-connection').isVisible())await card.locator('.close-connection').click();return id;
     };
-    const first=await add('Claude 工作'),second=await add('Claude 個人');
+    const first=await add('Claude 工作','CODE-A'),second=await add('Claude 個人','CODE-B');
     let state=await page.evaluate(()=>window.quota.getState());assert.equal(state.providers[first].reading.windows[0].usedPercent,10);assert.equal(state.providers[second].reading.windows[0].usedPercent,40);
     assert.equal(state.providers.claude.reading,null);assert.equal(state.accounts.length,2);
     const histories=await page.evaluate(async ids=>Promise.all(ids.map(id=>quota.historyQuery(id,'',1))),[first,second]);assert.equal(histories[0].points.at(-1).used,10);assert.equal(histories[1].points.at(-1).used,40);
     assert.match(await page.locator('#claude-account-count').textContent(),/^[1-3]\/3$/);
     await page.locator(`[data-provider="${second}"] .card-grip`).focus();await page.keyboard.press('Alt+ArrowUp');
     state=await page.evaluate(()=>window.quota.getState());assert.ok(state.settings.order.indexOf(second)<state.settings.order.indexOf(first));
-    assert.equal(JSON.stringify(state).includes('persist:pebble-claude-web-'),false);
-    const credentialPaths=[first,second].map(id=>path.join(dir,'claude-accounts',id,'web-quota','web-quota.json'));
-    assert.ok(JSON.parse(await fs.readFile(credentialPaths[0],'utf8')).partition!==JSON.parse(await fs.readFile(credentialPaths[1],'utf8')).partition);
+    assert.equal(JSON.stringify(state).includes('TEST-'),false);
+    const records=[first,second].map(id=>path.join(dir,'claude-accounts',id,'claude-code-login.json'));
+    assert.ok(JSON.parse(await fs.readFile(records[0],'utf8')).folder!==JSON.parse(await fs.readFile(records[1],'utf8')).folder);
     await assert.rejects(fs.stat(path.join(dir,'primary','.credentials.json')));
     await page.evaluate(({id})=>window.quota.settings({pacing:true,reservePercent:{[id]:15}}),{id:first});
     state=await page.evaluate(()=>window.quota.getState());assert.equal(state.settings.reservePercent[first],15);assert.equal(state.settings.reservePercent[second],10);
@@ -35,7 +35,7 @@ const {_electron:electron}=require('playwright'),assert=require('node:assert/str
     await page.locator(`[data-provider="${first}"] .account-logout`).click();await page.locator(`[data-provider="${first}"] .confirm-logout`).click();
     await page.waitForFunction(id=>!document.querySelector(`[data-provider="${id}"]`).classList.contains('ready'),first);
     state=await page.evaluate(()=>window.quota.getState());assert.equal(state.providers[first].reading,null);assert.equal(state.providers[second].status,'ready');assert.equal((await page.evaluate(id=>quota.historyQuery(id,'',1),first)).points.at(-1).used,10,'logout retains history');
-    assert.ok((await fs.readFile(credentialPaths[0],'utf8'))==='null');await fs.stat(credentialPaths[1]);
+    await assert.rejects(fs.stat(records[0]));await fs.stat(records[1]);
     assert.equal(await page.locator(`[data-provider="${first}"] .account-switch`).isEnabled(),true);
     await app.close();app=await launch();page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.stack));
     await page.waitForFunction(()=>!!document.querySelector('.card.claude'));await page.locator('#toggle').click();await page.waitForFunction(id=>document.querySelector(`[data-provider="${id}"]`)?.classList.contains('ready'),second);
@@ -44,7 +44,7 @@ const {_electron:electron}=require('playwright'),assert=require('node:assert/str
     await page.locator('#tab-accounts').click();await page.locator(`[data-provider="${first}"] .remove-account`).click();await page.locator(`[data-provider="${first}"] .remove-confirm button`).first().click();
     await page.locator(`[data-provider="${first}"]`).waitFor({state:'detached'});
     assert.equal((await page.evaluate(()=>window.quota.getState())).accounts.length,1);assert.equal(errors.length,0,errors.join('\n'));
-    const report={passed:true,checks:['add two Claude accounts through UI and automatic web sign-in','separate profile bindings','two independent live quota readings','primary account untouched','per-account pacing preferences','logout affects only selected profile','restart restores monitoring','remove only selected account','credentials absent from renderer snapshot','no renderer errors'],mode:'isolated web fixtures'};
+    const report={passed:true,checks:['add two Claude accounts through UI and the official sign-in','separate sign-in folders','two independent live quota readings','primary account untouched','per-account pacing preferences','logout affects only selected account','restart restores monitoring','remove only selected account','credentials absent from renderer snapshot','no renderer errors'],mode:'isolated CLI fixtures'};
     await fs.writeFile('test-results/multi-account.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
   }finally{await app.close();await fs.rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 })().catch(e=>{console.error(e.name,e.message.match(/locator\('([.#a-z-]+)/i)?.[1],Number(e.stack?.match(/accounts-desktop-test\.cjs:(\d+)/)?.[1]||0));process.exitCode=1;});

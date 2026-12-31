@@ -403,7 +403,7 @@ html:not([lang="zh-TW"]) .bar .mini-value.unknown,html:not([lang="zh-TW"]) .bar 
 .rename-editor p{flex-basis:100%;margin:0;font-size:10px;color:#edb3a6}
 /* Stable primary-action columns; account maintenance occupies a separate row. */
 .accounts-view .account-actions{display:grid;grid-template-columns:repeat(2,minmax(0,96px));justify-content:end;align-self:start;align-items:stretch;gap:6px}
-.account-origin,.account-menu,.account-usage,.account-signin,.account-more,.account-group{display:none}
+.account-origin,.account-menu,.account-usage,.account-signin:not([data-action=renew],[data-action=login]),.account-more,.account-group{display:none}
 .cards:not(.grouped) .account-menu{display:contents}
 .accounts-view .account-actions button:is(.account-switch,.account-logout,.rename-account,.remove-account){min-height:30px;padding:5px 7px;line-height:16px;width:100%;margin:0}
 .account-actions .account-switch{grid-column:1;grid-row:1}

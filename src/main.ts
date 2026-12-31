@@ -280,6 +280,7 @@ function installHandlers() {
         publish();return {ok:true};
       }catch{return {ok:false};}
     },
+    'claude-renew': async (_event:any,id:unknown)=>{if(demo)return {ok:false,message:'展示模式不會送出 Hello'};try{await accounts.renewClaude(id,path.join(app.getPath('userData'),'hello-workspace'));return {ok:true};}catch(e){return {ok:false,message:e instanceof ProviderError&&e.code==='missing_cli'?e.message:'登入無法更新，請重新登入'};}},
     'account-remove': async (_event:any,id:unknown)=>{try{await accounts.remove(id);usageHistory.clear(String(id));return {ok:true};}catch{return {ok:false,message:'無法移除帳號'};}},
     'account-rename': (_event:any,id:unknown,label:unknown)=>{try{accounts.rename(id,label);return {ok:true};}catch(e){return {ok:false,message:e instanceof ProviderError?e.message:'無法重新命名'};}},
     'hide': () => win.hide(),
@@ -330,7 +331,7 @@ function installHandlers() {
       if(id==='gemini'&&settings.googleSource==='antigravity'&&!settings.enabled.gemini){settings.enabled.gemini=true;poller.setEnabled('gemini',true);saveSettings();}
       poller.identityChanged(id);usageHistory.gap(id,'auth');if(id==='claude')void connections.prepareClaude();else void connections.login(id);
     },
-    'continue-claude-login': (_event:any,raw:unknown)=>{if(demo)return;if(accounts.has(raw))void accounts.continueLogin(raw);else if(raw==='claude')void connections.continueClaude();},
+    'continue-claude-login': (_event:any,raw:unknown)=>{if(demo)return;if(raw==='claude')void connections.continueClaude();},
     'reopen-login': (_event: any, raw: unknown) => accounts.has(raw)?accounts.reopen(raw):connections.reopen(validateId(raw)),
     'cancel-login': (_event: any, raw: unknown) => accounts.has(raw)?accounts.cancel(raw):(raw==='claude'&&connections.cancelPreparation()?connections.cancellation:providers.cancelLogin(validateId(raw))),
     'logout': async (_event: any, raw: unknown) => {
@@ -406,7 +407,7 @@ else {
     usageHistory=new UsageHistory(path.join(app.getPath('userData'),demo?'demo-usage-history':'usage-history'));
     petGrowth=new PetGrowth(path.join(app.getPath('userData'),demo?'demo-pet-growth.json':'pet-growth.json'));
     taskPeak=new TaskPeak(path.join(app.getPath('userData'),demo?'demo-task-peak.json':'task-peak.json'));
-    taskMonitor=new TaskMonitor(testing?(process.env.QUOTA_TEST_SESSION_ROOT||path.join(app.getPath('userData'),'codex-sessions')):path.join(process.env.CODEX_HOME||path.join(homedir(),'.codex'),'sessions'),publish,!demo&&!testing,item=>{diagnostics?.taskNotice('completed',item.provider,'eligible');idleTracker.completion(item.id);if(settings.taskCompletionNotifications&&!paused)taskBubble?.enqueue(item);},()=>{const dir=process.env.CLAUDE_CONFIG_DIR||path.join(homedir(),'.claude');return [...(settings.enabled.claude?[{directory:dir,config:process.env.CLAUDE_CONFIG_DIR?path.join(dir,'.claude.json'):path.join(homedir(),'.claude.json'),label:'Claude'}]:[]),...(accounts?.snapshot().accounts||[]).filter((a:any)=>a.provider==='claude'&&accounts.snapshot().enabled[a.id]).map((a:any)=>({directory:path.join(app.getPath('userData'),'claude-accounts',a.id),config:path.join(app.getPath('userData'),'claude-accounts',a.id,'.claude.json'),label:a.label}))];});
+    taskMonitor=new TaskMonitor(testing?(process.env.QUOTA_TEST_SESSION_ROOT||path.join(app.getPath('userData'),'codex-sessions')):path.join(process.env.CODEX_HOME||path.join(homedir(),'.codex'),'sessions'),publish,!demo&&!testing,item=>{diagnostics?.taskNotice('completed',item.provider,'eligible');idleTracker.completion(item.id);if(settings.taskCompletionNotifications&&!paused)taskBubble?.enqueue(item);},()=>{const dir=process.env.CLAUDE_CONFIG_DIR||path.join(homedir(),'.claude');return [...(settings.enabled.claude?[{directory:dir,config:process.env.CLAUDE_CONFIG_DIR?path.join(dir,'.claude.json'):path.join(homedir(),'.claude.json'),label:'Claude'}]:[]),...(accounts?.snapshot().accounts||[]).filter((a:any)=>a.provider==='claude'&&accounts.snapshot().enabled[a.id]).map((a:any)=>{const directory=accounts.claudeHome(a.id)??path.join(app.getPath('userData'),'claude-accounts',a.id);return {directory,config:path.join(directory,'.claude.json'),label:a.label};})];});
     diagnostics=new Diagnostics(path.join(app.getPath('userData'),demo?'demo-logs':'logs'));diagnostics.startup(app.getVersion(),settings.enabled);
     const web=demo?undefined:new ClaudeWebSession(path.join(app.getPath('userData'),'claude-web','primary'),t);
     if(web?.cleanupPending&&!web.blocked)void web.retryCleanup().then(()=>publish()).catch(()=>{});
@@ -495,7 +496,7 @@ else {
     if (!demo) await credentialWatch.scan();
     void poller.tick();
     void accounts.tick();
-    if(!demo&&!testing)autoReconnect=new AutoReconnect(path.join(app.getPath('userData'),'auto-reconnect.json'),id=>{if(id==='claude'){/* Claude Code has its own sign-in. */if(!providers.claudeWebBound)return Promise.resolve();poller.identityChanged('claude');usageHistory.gap('claude','auth');return connections.prepareClaude();}return accounts.prepareLogin(id);});
+    if(!demo&&!testing)autoReconnect=new AutoReconnect(path.join(app.getPath('userData'),'auto-reconnect.json'),id=>{if(id==='claude'){/* Claude Code has its own sign-in. */if(!providers.claudeWebBound)return Promise.resolve();poller.identityChanged('claude');usageHistory.gap('claude','auth');return connections.prepareClaude();}/* Nor may an added account open the browser by itself. */return Promise.resolve();});
     interval = setInterval(() => { if(!paused&&autoReconnect){const current=snapshot();void autoReconnect.check(current.providers as any,Object.values(current.auth).some((a:any)=>a?.pending)).catch(()=>{});} if (!paused) { if (!demo) void credentialWatch.scan(); if(!demo&&settings.enabled.gemini&&settings.googleSource==='antigravity'&&providers.waitingForAntigravityAccount)void poller.authenticated('gemini'); void poller.tick();void accounts.tick(); }
       if(!demo&&morningHello){const current:any=snapshot();void morningHello.tick(settings.morningHelloEnabled,settings.morningHelloTime,['claude',...current.accounts.filter((a:any)=>a.provider==='claude').map((a:any)=>a.id)].filter(id=>!current.duplicates[id]).map((id:string)=>({id,state:current.providers[id],pending:current.auth[id]?.pending})),paused);}
     }, 5000);
