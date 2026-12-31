@@ -11,7 +11,7 @@
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW">產品首頁</a> · <a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW#preview">互動預覽</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.35.0/Quota.Pebble.1.35.0.Windows.x64.exe">下載 Windows x64 · v1.35.0</a> · <a href="README.md">English</a></p>
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW">產品首頁</a> · <a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW#preview">互動預覽</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.36.0/Quota.Pebble.1.36.0.Windows.x64.exe">下載 Windows x64 · v1.36.0</a> · <a href="README.md">English</a></p>
 
 <p align="center"><img src="docs/readme-notch/hero-zh-TW.jpg" alt="螢幕頂部的小劉海顯示時間與 Claude、Codex、Antigravity 額度，下方是展開後的六組帳號" width="100%"><br><sub>Windows 實際截圖 · 展示資料 · 背景為插圖</sub></p>
 
@@ -44,7 +44,7 @@ Claude、Codex 和 Antigravity 都能新增多組帳號，合計最多 20 組，
 
 ## 三步開始
 
-1. 下載並執行[v1.35.0 Windows x64 免安裝 EXE](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.35.0/Quota.Pebble.1.35.0.Windows.x64.exe)。macOS 可從 [v1.16.10 發布頁](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10)下載 Apple 晶片或 Intel 對應的 ZIP。
+1. 下載並執行[v1.36.0 Windows x64 免安裝 EXE](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.36.0/Quota.Pebble.1.36.0.Windows.x64.exe)。macOS 可從 [v1.16.10 發布頁](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10)下載 Apple 晶片或 Intel 對應的 ZIP。
 2. 在「帳號」連接需要的服務。主卡可沿用經核對的 Claude Code 登入。設定網頁備援或新增獨立 Claude 帳號時，會用 Google Chrome 專用視窗登入 Claude。Pebble 辨識到登入完成後會關閉視窗，再確認帳號與組織並同步配額。若視窗仍開著，手動關閉即可接續同步。
 3. 到「配額」查看用量和重置時間，切到「配速」規劃用量，或到「任務」看執行狀態。
 
