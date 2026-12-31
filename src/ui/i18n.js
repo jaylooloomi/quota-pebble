@@ -109,6 +109,14 @@
     ['同步詳情','Sync details','同期の詳細','동기화 상세'],['部分失敗','Some failed','一部失敗','일부 실패'],['限流期間仍會遵守服務冷卻時間。','Provider cooldowns still apply during rate limits.','制限中はサービスの待機時間を守ります。','요청 제한 중에는 서비스 대기 시간을 준수합니다.'],
     ['本次工作階段','Current session','現在のセッション','현재 세션'],['每週 · 所有模型','Weekly · All models','週間・全モデル','주간 · 모든 모델'],['模型專屬','Model-specific','モデル別','모델별'],
     ['配額','Quota','利用枠','할당량'],['帳號','Accounts','アカウント','계정'],['配額與帳號','Quota and accounts','利用枠とアカウント','할당량 및 계정'],
+    ['改用獨立登入','Use own sign-in','個別ログインに変更','별도 로그인으로 변경'],['更新登入','Renew sign-in','ログインを更新','로그인 갱신'],['更新中…','Renewing…','更新中…','갱신 중…'],['登入已過期','Sign-in expired','ログイン期限切れ','로그인 만료'],
+    ['用這個帳號送出一句 Hello，讓 Claude Code 更新登入','Sends one Hello with this account so that Claude Code renews the sign-in','このアカウントで Hello を1回送り、Claude Code にログインを更新させます','이 계정으로 Hello를 한 번 보내 Claude Code가 로그인을 갱신하게 합니다'],
+    ['登入已過期，請在帳號頁按「更新登入」','The sign-in has expired. Press Renew sign-in on the Accounts page.','ログインの期限が切れました。アカウントページで「ログインを更新」を押してください。','로그인이 만료되었습니다. 계정 페이지에서 「로그인 갱신」을 누르세요.'],
+    ['找不到 Claude Code CLI，請先安裝官方 CLI 後重新整理','Claude Code was not found. Install the official CLI, then refresh.','Claude Code が見つかりません。公式 CLI をインストールしてから更新してください。','Claude Code를 찾을 수 없습니다. 공식 CLI를 설치한 뒤 새로고침하세요.'],
+    ['無法啟動 Claude Code，請確認已安裝官方 CLI','Claude Code could not be started. Check that the official CLI is installed.','Claude Code を起動できません。公式 CLI がインストールされているか確認してください。','Claude Code를 시작할 수 없습니다. 공식 CLI가 설치되어 있는지 확인하세요.'],
+    ['登入無法更新，請重新登入','The sign-in could not be renewed. Sign in again.','ログインを更新できませんでした。再ログインしてください。','로그인을 갱신할 수 없습니다. 다시 로그인하세요.'],
+    ['請在瀏覽器確認要加入的 Claude 帳號並授權；頁面若顯示授權碼，再貼到下方。','Check in the browser that it is the Claude account you want to add, then authorize. If the page shows a code, paste it below.','ブラウザーで追加する Claude アカウントを確認して許可してください。コードが表示されたら下に貼り付けます。','브라우저에서 추가할 Claude 계정을 확인하고 승인하세요. 페이지에 코드가 표시되면 아래에 붙여넣으세요.'],
+    ['官方 Claude Code 用獨立資料夾登入，Pebble 只讀取這份登入；每 15 分鐘更新配額。','Claude Code signs in with a folder of its own, and Pebble only reads that sign-in. Quota refreshes every 15 minutes.','公式の Claude Code が専用フォルダーでログインし、Pebble はそのログインを読み取るだけです。利用枠は15分ごとに更新されます。','공식 Claude Code가 별도 폴더로 로그인하고 Pebble은 그 로그인만 읽습니다. 할당량은 15분마다 새로고침됩니다.'],
     ['重新登入','Sign in again','再ログイン','다시 로그인'],['本機登入','This PC','この PC','이 PC'],['獨立登入','Own sign-in','個別ログイン','별도 로그인'],['Chrome 登入','Chrome sign-in','Chrome ログイン','Chrome 로그인'],['更多操作','More actions','その他の操作','추가 작업'],
     ['切換帳號','Switch account','アカウント切替','계정 전환'],['登入帳號','Sign in','ログイン','로그인'],['登出','Sign out','ログアウト','로그아웃'],
     ['確認登出','Confirm sign out','ログアウトを確認','로그아웃 확인'],['取消','Cancel','キャンセル','취소'],
@@ -234,7 +242,7 @@
     for(const key of Object.keys(dict).sort((a,b)=>b.length-a.length))if(key.length>1){result=result.split(key).join(dict[key]);residue=residue.split(key).join('');}
     if(/[\u3400-\u9fff]/.test(residue)){
       if(/429|限制查詢|查詢頻率/.test(text))return ['Quota requests rate-limited. You can sign in; this does not clear the cooldown.','利用枠の取得は制限中です。ログインしても待機時間は解除されません。','할당량 요청이 제한되었습니다. 로그인해도 대기 시간은 해제되지 않습니다.'][index];
-      if(/授權碼|code/i.test(text))return ['Complete authorization using the browser code.','ブラウザーのコードで認証を完了してください。','브라우저 코드로 인증을 완료하세요.'][index];
+      if(/授權碼/.test(text)||!/CLI/.test(text)&&/code/i.test(text))return ['Complete authorization using the browser code.','ブラウザーのコードで認証を完了してください。','브라우저 코드로 인증을 완료하세요.'][index];
       if(/CLI/.test(text))return ['Check the official CLI installation and sign-in.','公式 CLI のインストールとログインを確認してください。','공식 CLI 설치 및 로그인을 확인하세요.'][index];
       if(/登入|授權|帳號/.test(text))return ['Complete sign-in in your browser. If it failed, try again.','ブラウザーでログインしてください。失敗した場合は再試行してください。','브라우저에서 로그인하세요. 실패하면 다시 시도하세요.'][index];
       return ['Quota service unavailable. Check the connection or retry later.','利用枠サービスを利用できません。接続を確認するか、後で再試行してください。','할당량 서비스를 사용할 수 없습니다. 연결을 확인하거나 나중에 다시 시도하세요.'][index];

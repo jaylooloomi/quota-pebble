@@ -70,8 +70,8 @@ fast-xml-parser (https://github.com/NaturalIntelligence/fast-xml-parser), MIT, i
 The quota rules (which number is shown, rounding, colours, how long an old reading
 is kept, retry delays, and how each service's answer is read) are adapted from Orca,
 https://github.com/stablyai/orca, commit aa5d0a7a. Orca itself is not bundled.
-How an added Codex or Antigravity account gets its own folder, environment and sign-in
-(`src/separate-accounts.ts`) follows Orca as well.
+How an added account gets its own folder, environment and sign-in
+(`src/separate-accounts.ts`, `src/claude-own-login.ts`) follows Orca as well.
 
 MIT License
 

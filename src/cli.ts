@@ -8,6 +8,11 @@ export function cliEnvironment(): NodeJS.ProcessEnv {
     : [path.join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
   return { ...process.env, PATH: [...extra, process.env.PATH || ''].join(path.delimiter) };
 }
+/** `env` without the names in `drop`, in any letter case, and with those in `set`. */
+export function separateEnvironment(env: NodeJS.ProcessEnv, drop: string[], set: Record<string, string>): NodeJS.ProcessEnv {
+  const gone = new Set([...drop, ...Object.keys(set)].map(key => key.toUpperCase()));
+  return { ...Object.fromEntries(Object.entries(env).filter(([key]) => !gone.has(key.toUpperCase()))), ...set };
+}
 export function findCli(name: 'codex' | 'claude'): { file: string; args: string[]; env: NodeJS.ProcessEnv } {
   const env = cliEnvironment();
   const dirs = [...new Set((env.PATH || '').split(path.delimiter))];

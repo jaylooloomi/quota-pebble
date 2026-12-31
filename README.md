@@ -11,7 +11,7 @@
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.36.0/Quota.Pebble.1.36.0.Windows.x64.exe">Download for Windows x64 · v1.36.0</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.0/Quota.Pebble.1.37.0.Windows.x64.exe">Download for Windows x64 · v1.37.0</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><img src="docs/readme-notch/hero-en.jpg" alt="The small notch at the top of the screen shows the time and the quota of Claude, Codex and Antigravity; below it the open notch shows six accounts" width="100%"><br><sub>Windows app screenshots with demo data · illustrated background</sub></p>
 
@@ -44,15 +44,15 @@ The official `codex` and `agy` commands keep each added Codex and Antigravity si
 
 ## Get started
 
-1. Download the [Windows x64 portable EXE (v1.36.0)](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.36.0/Quota.Pebble.1.36.0.Windows.x64.exe) and run it. For macOS, the [v1.16.10 release](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10) provides ZIPs for Apple silicon and Intel Macs.
-2. Open **Accounts** and connect the services you use. Pebble can reuse a verified Claude Code sign-in. To connect an additional Claude account or set up a web fallback, sign in through the dedicated Google Chrome window. Pebble closes it after detecting sign-in and then verifies your account and organization and syncs quota. If the window stays open, close it manually to continue.
+1. Download the [Windows x64 portable EXE (v1.37.0)](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.0/Quota.Pebble.1.37.0.Windows.x64.exe) and run it. For macOS, the [v1.16.10 release](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10) provides ZIPs for Apple silicon and Intel Macs.
+2. Open **Accounts** and connect the services you use. Pebble can reuse a verified Claude Code sign-in. An additional Claude account signs in through Claude Code, in a folder of its own, so Claude Code must be installed. Pebble only reads that sign-in. When it expires, press **Renew sign-in**: Claude Code sends one short Hello with that account and renews it. For a web fallback of the main card, sign in through the dedicated Google Chrome window. Pebble closes it after detecting sign-in. If the window stays open, close it manually to continue.
 3. Open **Quota** for usage and reset times, **Pacing** for a suggested budget, or **Tasks** for activity.
 
 ## Data sources
 
 | Service | Quota | Task status |
 | --- | --- | --- |
-| Claude | The main card verifies the Claude Code account and organization before querying usage. A matching Chrome session can provide a fallback. Separately selected accounts use their own Chrome sessions. Each account normally refreshes every 15 minutes. | Local Claude Code task registration and authorized Remote Control sessions. |
+| Claude | The main card verifies the Claude Code account and organization before querying usage. A matching Chrome session can provide a fallback. Added accounts each use their own Claude Code sign-in. One added through Chrome before keeps working until you switch it. Each account normally refreshes every 15 minutes. | Local Claude Code task registration and authorized Remote Control sessions. |
 | Codex | The official app-server quota RPC uses your ChatGPT subscription sign-in. On connection failure, Pebble can query the ChatGPT usage endpoint directly. Install and sign in with the [Codex CLI](https://developers.openai.com/codex/cli). | Local event records and the official relay’s task RPC for authorized devices. |
 | Antigravity / Gemini | A signed-in agy CLI (1.5.22 or newer) can report usage with the app closed. The local app service requires a running, signed-in app. Enterprise Gemini Code Assist is an alternative quota source. | Antigravity’s local task RPC and Google’s official Remote Control relay. |
 

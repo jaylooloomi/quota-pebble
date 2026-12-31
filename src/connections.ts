@@ -66,7 +66,7 @@ export class Connections {
       if (info.connecting) s.phase = 'connecting';
       if (info.message) s.message = info.message;
       if (info.browserUrl) { this.urls.set(id, info.browserUrl); s.canReopen = true; }
-      if (info.codeRequired) { s.codeRequired = true; s.phase = 'code'; s.message = '瀏覽器授權後，將頁面提供的授權碼貼在下方，App 會自動完成連接與同步。'; }
+      if (info.codeRequired) { s.codeRequired = true; s.phase = 'code'; s.message = info.message ?? '瀏覽器授權後，將頁面提供的授權碼貼在下方，App 會自動完成連接與同步。'; }
       this.changed();
     };
     try {

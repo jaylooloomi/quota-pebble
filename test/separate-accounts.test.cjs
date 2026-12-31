@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {AgyAccount,CodexAccount,agySignInAnswer,agySignInLink,separateEnvironment}=require('../dist/separate-accounts');
+const {AgyAccount,CodexAccount,agySignInAnswer,agySignInLink}=require('../dist/separate-accounts'),{separateEnvironment}=require('../dist/cli');
 const {Accounts}=require('../dist/accounts');
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'separate-')),remove=dir=>fs.promises.rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});
 const alive=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};

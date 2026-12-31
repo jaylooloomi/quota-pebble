@@ -1,6 +1,6 @@
 {
   "name": "quota-island",
-  "version": "1.36.0",
+  "version": "1.37.0",
   "private": true,
   "description": "A local-first desktop island for Claude, Gemini CLI and Codex quotas",
   "author": "Quota Island",
@@ -53,6 +53,7 @@
     "test:claude-web": "npm run build && electron scripts/claude-web-session-test.cjs",
     "test:messages": "npm run build && node scripts/messages-tab-test.cjs",
     "test:notch": "npm run build && node scripts/notch-test.cjs",
+    "test:notch-claude": "npm run build && node scripts/notch-claude-accounts-test.cjs",
     "test:notch-native": "npm run build && node scripts/notch-native-test.cjs"
   },
   "build": {

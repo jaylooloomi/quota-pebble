@@ -13,11 +13,14 @@ const HOLDS = [5, 15, 30, 60].map(minutes => minutes * 60_000);
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 /** `identity` is the fingerprint of account and organization, the same for every login route. */
 export type ClaudeAccount = { org: string; identity?: string };
-type Places = { directory: () => string; config: () => string; keychain?: boolean };
-export function claudeCodePlaces(configDir?: string): Places {
-  const custom = () => configDir || process.env.CLAUDE_CONFIG_DIR;
-  return { directory: () => custom() || path.join(homedir(), '.claude'), config: () => path.join(custom() || homedir(), '.claude.json'), keychain: !custom() && process.platform === 'darwin' };
+type Places = { directory: () => string; config: () => string; keychain?: () => string | undefined };
+export function claudeCodePlaces(configDir?: () => string | undefined): Places {
+  const custom = () => configDir?.() || process.env.CLAUDE_CONFIG_DIR;
+  return { directory: () => custom() || path.join(homedir(), '.claude'), config: () => path.join(custom() || homedir(), '.claude.json'),
+    ...(process.platform === 'darwin' ? { keychain: () => { const own = configDir?.(); return own ? claudeKeychainService(own) : process.env.CLAUDE_CONFIG_DIR ? undefined : claudeKeychainService(); } } : {}) };
 }
+/** Claude Code names its Keychain entry after the folder, unless it is the usual one. */
+export const claudeKeychainService = (configDir?: string) => 'Claude Code-credentials' + (configDir ? '-' + sha(configDir.normalize('NFC')).slice(0, 8) : '');
 export class ClaudeCodeUsage {
   private rejected?: string;
   private strikes = 0;
@@ -28,11 +31,14 @@ export class ClaudeCodeUsage {
       return typeof accountUuid === 'string' && typeof organizationUuid === 'string' ? { org: organizationUuid, identity: sha(`${accountUuid}:${organizationUuid}`) } : null;
     } catch { return null; }
   }
+  async signedIn() { return !!(await this.login())?.accessToken; }
+  async expired() { const until = (await this.login())?.expiresAt; return Number.isFinite(until) && until <= this.now(); }
   private async login(): Promise<any> {
     try { const login = JSON.parse(await readFile(path.join(this.places.directory(), '.credentials.json'), 'utf8')).claudeAiOauth; if (login?.accessToken) return login; } catch { /* Keychain below. */ }
-    if (!this.places.keychain) return null;
+    const service = this.places.keychain?.();
+    if (!service) return null;
     try {
-      const { stdout } = await exec('/usr/bin/security', ['find-generic-password', '-s', 'Claude Code-credentials', '-w'], { timeout: 10_000, maxBuffer: 128 * 1024 });
+      const { stdout } = await exec('/usr/bin/security', ['find-generic-password', '-s', service, '-w'], { timeout: 10_000, maxBuffer: 128 * 1024 });
       const text = stdout.trim();
       return JSON.parse(text.startsWith('{') ? text : Buffer.from(text.replace(/^0x/, ''), 'hex').toString('utf8')).claudeAiOauth;
     } catch { return null; }

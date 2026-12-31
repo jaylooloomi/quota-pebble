@@ -5,7 +5,7 @@ import path from 'node:path';
 import { AgyCommand, AgyUsage, checkAgyVersion, findAgy } from './agy-usage';
 import { parseAntigravitySummary } from './antigravity';
 import type { LoginProgress } from './claude-login';
-import { findCli } from './cli';
+import { findCli, separateEnvironment } from './cli';
 import { codexLogin } from './codex-login';
 import { CodexUsage } from './codex-usage';
 import { ProviderError, ProviderId, Reading } from './model';
@@ -15,10 +15,6 @@ import { CodexRpc } from './rpc';
 // own as its home, so the login the user already has is neither read nor changed. The
 // folder, the environment and agy's sign-in follow Orca (MIT); see THIRD_PARTY_NOTICES.md.
 type Open = (url: string) => Promise<void>;
-export function separateEnvironment(env: NodeJS.ProcessEnv, drop: string[], set: Record<string, string>): NodeJS.ProcessEnv {
-  const gone = new Set([...drop, ...Object.keys(set)].map(key => key.toUpperCase()));
-  return { ...Object.fromEntries(Object.entries(env).filter(([key]) => !gone.has(key.toUpperCase()))), ...set };
-}
 const signedOut = () => new ProviderError('auth', '請登入以讀取配額');
 const cancelled = () => new ProviderError('auth', '登入已取消');
 

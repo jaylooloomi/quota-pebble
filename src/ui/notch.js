@@ -279,7 +279,7 @@
      // Every weekly limit has a pace bar of its own, with the same reserve.
      const paces=state.settings.pacing&&p?QuotaPresentation.paceWindows(all,paced).map(w=>({w,p:w===paced?p:QuotaPresentation.pacing(w,state.settings.reservePercent?.[id]??10)})).filter(x=>x.p):[];
      const basis=(w,p)=>label(w)+' · '+say.reserve+' '+paceNumber(p.reserve)+'%';
-     const lines=NotchPanel.groupLines(all),models=NotchPanel.modelLines(id,all),picked=lines?all:models?[models.short,...models.weeks]:NotchPanel.pickWindows(id,all,paced);
+     const lines=NotchPanel.groupLines(all,baseId(id)==='gemini'&&(id!=='gemini'||state.settings.googleSource!=='code_assist')),models=NotchPanel.modelLines(id,all),picked=lines?all:models?[models.short,...models.weeks]:NotchPanel.pickWindows(id,all,paced);
      const shown=w=>({label:label(w),value:percent(w)+'%',tone:tone(w),reset:NotchPanel.resetText(w.resetsAt,locale),at:NotchPanel.resetTime(w.resetsAt,locale),left:translate(countdown(w.resetsAt))});
      // agy turns the 5-hour limit off once the weekly one is used up.
      const missing=(line,period)=>{const why=line.week?.usedPercent>=100?say.weekUsed:say.notReported;return {label:translate(groupName(line.group)+' · '+period),value:'–',tone:'idle',reset:why,at:'',left:''};};
