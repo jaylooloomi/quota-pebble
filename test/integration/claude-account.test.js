@@ -1,4 +1,5 @@
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os');
+const {stateUntil}=require('../../scripts/state-until.cjs');
 const org='11111111-1111-4111-8111-111111111111';
 if(process.versions.electron){
   if(!process.argv.includes('--test-mode')||!process.env.QUOTA_TEST_DATA)throw Error('Isolation required');
@@ -99,10 +100,7 @@ if(process.versions.electron){
         const instance=await _electron.launch({args:[__filename,'--test-mode'],env,timeout:15000});
         try{
           const page=await instance.firstWindow();
-          await page.waitForFunction(async()=>{
-            const {providers}=await quota.getState();
-            return providers.codex.status==='ready'&&providers.claude.status==='signed_out';
-          },null,{timeout:8000});
+          await stateUntil(page,({providers})=>providers.codex.status==='ready'&&providers.claude.status==='signed_out','Codex ready and Claude signed out',8000);
           assert.equal(await page.evaluate(async()=>!!(await quota.getState()).providers.claude.reading),false);
           assert.equal(await instance.evaluate(()=>global.fixtureRequests),0);
         }finally{await instance.close();}
@@ -112,7 +110,7 @@ if(process.versions.electron){
     const app=await _electron.launch({args:[__filename,'--test-mode'],env,timeout:15000});
     t.after(async()=>{await app.close();await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:3});});
     const page=await app.firstWindow({timeout:15000});
-    await page.waitForFunction(async()=> (await quota.getState()).providers.codex.status==='ready',null,{timeout:15000});
+    await stateUntil(page,s=>s.providers.codex.status==='ready','Codex ready',15000);
     const snapshot=()=>page.evaluate(()=>quota.getState());
     const expectClaude=async(predicate,label,timeout=13000)=>{
       const end=Date.now()+timeout;
@@ -131,7 +129,7 @@ if(process.versions.electron){
       await page.locator('.card.claude .confirm-logout').click();
       await page.locator('.card.claude .logout-confirm').waitFor({state:'hidden',timeout:9000});
       assert.equal((await snapshot()).claudeWebBound,false);
-      await page.waitForFunction(async()=> (await quota.getState()).providers.claude.status==='signed_out',null,{timeout:9000});
+      await stateUntil(page,s=>s.providers.claude.status==='signed_out','Claude sign-out',9000);
       assert.equal(fs.existsSync(path.join(profile,org)),false);
       assert.ok(fs.readFileSync(path.join(profile,'web-quota.json'),'utf8')==='null');
       return;
@@ -178,7 +176,7 @@ if(process.versions.electron){
       assert.equal((await snapshot()).auth.codex.phase,'waiting');
       assert.equal(await app.evaluate(()=>!!global.codexSignedIn),false);
       await app.evaluate(()=>{global.releaseSignOut.shift()();});
-      await page.waitForFunction(async()=> (await quota.getState()).auth.codex?.phase==='ready',null,{timeout:5000});
+      await stateUntil(page,s=>s.auth.codex?.phase==='ready','Codex sign-in',5000);
       assert.ok(await app.evaluate(()=>global.codexSignedIn));
       assert.equal((await page.evaluate(id=>quota.logout(id),id)).ok,false);
       await page.evaluate(id=>{window.removal=quota.removeAccount(id);},id);

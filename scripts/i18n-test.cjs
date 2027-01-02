@@ -5,6 +5,7 @@ const path=require('node:path');
 const os=require('node:os');
 const {parseClaude}=require('../dist/model');
 const {parseAntigravitySummary}=require('../dist/antigravity');
+const {stateUntil}=require('./state-until.cjs');
 (async()=>{
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'quota-languages-'));
   const env={...process.env,QUOTA_TEST_DATA:directory};delete env.ELECTRON_RUN_AS_NODE;
@@ -18,7 +19,7 @@ const {parseAntigravitySummary}=require('../dist/antigravity');
     await page.locator('#toggle').click();await page.locator('#settings-toggle').click();
     assert.equal(await page.locator('#morningHelloEnabled').isChecked(),true);
     await page.locator('#morningHelloEnabled').uncheck();
-    await page.waitForFunction(async()=>{const s=(await window.quota.getState()).settings;return s.morningHelloEnabled===false;});
+    await stateUntil(page,s=>s.settings.morningHelloEnabled===false,'morning hello to turn off');
     const names={'zh-TW':'剩餘額度',en:'Remaining quota',ja:'残りの利用枠',ko:'남은 할당량'};
     const audit=async label=>{
       const issues=await page.locator('.settings,.settings label,.settings select,.auth-code-form,.auth-code-form button,.auth-message,.connection-actions,.connection-description,.connection-note,.connection-steps,.segmented').evaluateAll(nodes=>nodes.filter(el=>el.getClientRects().length).flatMap(el=>{
