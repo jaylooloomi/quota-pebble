@@ -1,24 +1,24 @@
-<h1 align="center">Quota Pebble <img src="src/ui/icons/quota-pebble.png" width="36" height="36" alt="Lavender-spotted hatching egg logo"></h1>
+<h1 align="center">Agent Island <img src="src/ui/icons/quota-pebble.png" width="36" height="36" alt="Lavender-spotted hatching egg logo"></h1>
 <p align="center"><b>Your AI quota, at a glance.</b><br>Track remaining quota, reset times and tasks for Claude, Codex and Antigravity from the top of your screen or a desktop island.</p>
 <!-- project-badges -->
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3b82f6?style=flat"></a>
-  <a href="https://github.com/jaylooloomi/quota-pebble/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/jaylooloomi/quota-pebble?style=flat&color=8b87de"></a>
+  <a href="https://github.com/jaylooloomi/agent-island/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/jaylooloomi/agent-island?style=flat&color=8b87de"></a>
   <a href="#get-started"><img alt="Windows and macOS downloads" src="https://img.shields.io/badge/platform-Windows%20%2B%20macOS-64748b?style=flat"></a>
   <a href="#run-from-source"><img alt="Built with Electron and TypeScript" src="https://img.shields.io/badge/built%20with-Electron%20%2B%20TypeScript-487fa8?style=flat"></a>
   <a href="#what-you-can-do"><img alt="Interface languages: Traditional Chinese, English, Japanese, Korean" src="https://img.shields.io/badge/UI-%E7%B9%81%E4%B8%AD%20%2F%20EN%20%2F%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%2F%20%ED%95%9C%EA%B5%AD%EC%96%B4-637e64?style=flat"></a>
-  <a href="https://github.com/jaylooloomi/quota-pebble/actions/workflows/build.yml"><img alt="View actual GitHub Actions results" src="https://img.shields.io/badge/CI-view%20runs-64748b?style=flat"></a>
+  <a href="https://github.com/jaylooloomi/agent-island/actions/workflows/build.yml"><img alt="View actual GitHub Actions results" src="https://img.shields.io/badge/CI-view%20runs-64748b?style=flat"></a>
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe">Download for Windows x64 · v1.37.1</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="https://jaylooloomi.github.io/agent-island/">Website</a> · <a href="https://jaylooloomi.github.io/agent-island/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/agent-island/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe">Download for Windows x64 · v1.37.1</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
 <p align="center"><img src="docs/readme-notch/hero-en.jpg" alt="The small notch at the top of the screen shows the time and the quota of Claude, Codex and Antigravity; below it the open notch shows six accounts" width="100%"><br><sub>Windows app screenshots with demo data · illustrated background</sub></p>
 
 ## What you can do
 
 - **Track quotas** for Claude, Codex, and Antigravity / Gemini Code Assist in a compact desktop panel. View remaining or used quota, reset times, and model limits when available. Add several accounts of each service and see them all at once.
-- **Plan usage** with an adjustable reserve (10% by default). Usage trends offer 8 hours, 1 day, 7 days, and 30 days, with relative change or absolute quota percentage. History stays on your device for up to 90 days / 50 MiB. [Trend details](https://github.com/jaylooloomi/quota-pebble/blob/v1.32.3/docs/relative-usage-trends.md)
+- **Plan usage** with an adjustable reserve (10% by default). Usage trends offer 8 hours, 1 day, 7 days, and 30 days, with relative change or absolute quota percentage. History stays on your device for up to 90 days / 50 MiB. [Trend details](https://github.com/jaylooloomi/agent-island/blob/v1.32.3/docs/relative-usage-trends.md)
 - **Follow tasks** on this device or an authorized remote device. The Tasks tab shows status and source, with reminders for supported completion or idle transitions.
 - **Customize the island** with provider order, visibility, screen-edge snapping, always-on-top, and optional desktop companions. The interface supports Traditional Chinese, English, Japanese, and Korean. Press `Ctrl / Command + Alt + Q` to show or hide it.
 
@@ -37,15 +37,17 @@ Add several Claude, Codex and Antigravity accounts, up to 20 in total. Their quo
 <p align="center"><img src="docs/readme-notch/add-account-en.png" width="650" alt="Choosing Claude, Codex or Antigravity for a new account"></p>
 
 1. Open **Accounts**, select **Add account**, choose the service and give it a name.
-2. Sign in in the browser. Codex finishes on its own. For Antigravity, paste the code from the page into Pebble.
+2. Sign in in the browser. Codex finishes on its own. For Antigravity, paste the code from the page into Agent Island.
 3. The quota appears under **Quota**. You can rename, sign in again or remove an account without affecting the others; in the top notch, these are under **⋯**.
 
-The official `codex` and `agy` commands keep each added Codex and Antigravity sign-in in its own folder inside Pebble's data folder. Your existing sign-in is neither read nor changed. These sign-in files have no extra encryption, so do not share that folder. Antigravity needs `agy` 1.5.22 or newer.
+The official `codex` and `agy` commands keep each added Codex and Antigravity sign-in in its own folder inside Agent Island's data folder. Your existing sign-in is neither read nor changed. These sign-in files have no extra encryption, so do not share that folder. Antigravity needs `agy` 1.5.22 or newer.
 
 ## Get started
 
-1. Download the [Windows x64 portable EXE (v1.37.1)](https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe) and run it. For macOS, the [v1.16.10 release](https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.16.10) provides ZIPs for Apple silicon and Intel Macs.
-2. Open **Accounts** and connect the services you use. Pebble can reuse a verified Claude Code sign-in. An additional Claude account signs in through Claude Code, in a folder of its own, so Claude Code must be installed. Pebble only reads that sign-in. When it expires, press **Renew sign-in**: Claude Code sends one short Hello with that account and renews it. For a web fallback of the main card, sign in through the dedicated Google Chrome window. Pebble closes it after detecting sign-in. If the window stays open, close it manually to continue.
+> Agent Island was formerly Quota Pebble. Files and windows in v1.37.1 and earlier still show the old name.
+
+1. Download the [Windows x64 portable EXE (v1.37.1)](https://github.com/jaylooloomi/agent-island/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe) and run it. For macOS, the [v1.16.10 release](https://github.com/jaylooloomi/agent-island/releases/tag/v1.16.10) provides ZIPs for Apple silicon and Intel Macs.
+2. Open **Accounts** and connect the services you use. Agent Island can reuse a verified Claude Code sign-in. An additional Claude account signs in through Claude Code, in a folder of its own, so Claude Code must be installed. Agent Island only reads that sign-in. When it expires, press **Renew sign-in**: Claude Code sends one short Hello with that account and renews it. For a web fallback of the main card, sign in through the dedicated Google Chrome window. Agent Island closes it after detecting sign-in. If the window stays open, close it manually to continue.
 3. Open **Quota** for usage and reset times, **Pacing** for a suggested budget, or **Tasks** for activity.
 
 ## Data sources
@@ -53,14 +55,14 @@ The official `codex` and `agy` commands keep each added Codex and Antigravity si
 | Service | Quota | Task status |
 | --- | --- | --- |
 | Claude | The main card verifies the Claude Code account and organization before querying usage. A matching Chrome session can provide a fallback. Added accounts each use their own Claude Code sign-in. One added through Chrome before keeps working until you switch it. Each account normally refreshes every 15 minutes. | Local Claude Code task registration and authorized Remote Control sessions. |
-| Codex | The official app-server quota RPC uses your ChatGPT subscription sign-in. On connection failure, Pebble can query the ChatGPT usage endpoint directly. Install and sign in with the [Codex CLI](https://developers.openai.com/codex/cli). | Local event records and the official relay’s task RPC for authorized devices. |
+| Codex | The official app-server quota RPC uses your ChatGPT subscription sign-in. On connection failure, Agent Island can query the ChatGPT usage endpoint directly. Install and sign in with the [Codex CLI](https://developers.openai.com/codex/cli). | Local event records and the official relay’s task RPC for authorized devices. |
 | Antigravity / Gemini | A signed-in agy CLI (1.5.22 or newer) can report usage with the app closed. The local app service requires a running, signed-in app. Enterprise Gemini Code Assist is an alternative quota source. | Antigravity’s local task RPC and Google’s official Remote Control relay. |
 
 The numbers represent quota percentages. Claude and Antigravity normally refresh every 15 minutes. The main Codex account and Gemini Code Assist normally refresh every two minutes, and added Codex accounts every five minutes. Manual refresh and sign-in changes respect rate limits, and HTTP 429 retry times persist across restarts.
 
 ### Remote tasks
 
-Remote task monitoring has been verified on Windows. The source computer must be online with the provider’s remote access authorized. Pebble labels inferred local states and reports stale or unconfirmed status as **Unknown**. Claude remote coverage is for Code sessions.
+Remote task monitoring has been verified on Windows. The source computer must be online with the provider’s remote access authorized. Agent Island labels inferred local states and reports stale or unconfirmed status as **Unknown**. Claude remote coverage is for Code sessions.
 
 [Local monitoring](docs/design/task-monitor/LOCAL-SESSIONS.zh-TW.md) · [Claude Remote Control](docs/claude-remote-tasks.md) · [Codex remote relay](docs/windows-remote-controller-research.md) · [Antigravity remote relay](docs/antigravity-remote-research.md)
 
@@ -88,11 +90,11 @@ npm test
 npm run test:coverage
 ```
 
-[GitHub Actions](https://github.com/jaylooloomi/quota-pebble/actions/workflows/build.yml)
+[GitHub Actions](https://github.com/jaylooloomi/agent-island/actions/workflows/build.yml)
 
 ## License and author
 
-Created by Arthur Wang ([@jaylooloomi](https://github.com/jaylooloomi)). Feedback and contributions are welcome through [Issues](https://github.com/jaylooloomi/quota-pebble/issues) or pull requests.
+Created by Arthur Wang ([@jaylooloomi](https://github.com/jaylooloomi)). Feedback and contributions are welcome through [Issues](https://github.com/jaylooloomi/agent-island/issues) or pull requests.
 
 Licensed under [MIT](LICENSE). Redistribution requires retaining the original copyright and MIT permission notices. [Third-party notices](THIRD_PARTY_NOTICES.md)
 
