@@ -4,7 +4,7 @@ html{background:#060f20;color:#f4f7ff;font:16px Inter,system-ui,sans-serif;scrol
 body,h1,h2,figure,p{margin:0}
 a{color:inherit;text-decoration:none}
 button{cursor:pointer;background:none;border:0;color:inherit;font:inherit}
-a:hover,button:hover{color:#8fe8ff}
+a:hover,button:hover,#language:hover{color:#8fe8ff}
 :focus-visible{outline:3px solid #8fe8ff;outline-offset:5px}
 .wrap{width:min(1110px,90%);margin:auto}
 header{position:absolute;width:100%;z-index:1;top:0}
@@ -12,12 +12,22 @@ header .wrap,.brand,nav,.actions,.cta,footer{display:flex;align-items:center}
 header .wrap{justify-content:space-between;padding:22px 0}
 .brand{gap:7px;font-size:1.2rem;font-weight:740;letter-spacing:-.04em}
 nav,footer{gap:30px;font-size:.93rem}
-nav button{border:1px solid #ffffff40;border-radius:10px;padding:8px 14px}
+#language{appearance:none;font:inherit;color:inherit;cursor:pointer;width:112px;border:1px solid #ffffff40;border-radius:10px;padding:8px 30px 8px 12px;background:#0a1930b3 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%238fe8ff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E") right 11px center/11px no-repeat}
+#language option{background:#0a1930}
+/* Every translation shares one grid cell, so switching language never moves the page. */
+[data-t]{display:grid}
+.cta [data-t],.outline[data-t],nav [data-t]{justify-items:center;text-align:center}
+[data-t]>i{grid-area:1/1;font-style:normal;visibility:hidden}
+[data-t]>i.on{visibility:visible}
+i:lang(ja){font-family:Inter,"Yu Gothic UI","Hiragino Sans","Noto Sans CJK JP",sans-serif}
+i:lang(ko){word-break:keep-all;font-family:Inter,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif}
+i:lang(zh-TW){font-family:Inter,"Microsoft JhengHei UI","PingFang TC","Noto Sans CJK TC",sans-serif}
 .sky{text-align:center;min-height:clamp(760px,62vw,980px);padding:145px 5% 200px;background:linear-gradient(#060f20 0%,#060f20c4 29%,#06102766 65%,transparent 87%,#060f20),url(meteor-forest.png) center bottom/cover no-repeat}
 h1,h2{font-weight:720;letter-spacing:-.065em;line-height:1.02;text-wrap:balance}
 h1{font-size:clamp(3.6rem,6.5vw,6.8rem)}
-h1::first-line{color:#fff}
-:lang(zh-TW) h1,:lang(zh-TW) h2{line-height:1.2;letter-spacing:-.04em}
+h1 i:not(:lang(en)),h2 i:not(:lang(en)){line-height:1.2;letter-spacing:-.04em}
+h1 i:not(:lang(en)){font-size:.86em}
+h2 i:not(:lang(en)){font-size:.84em}
 p{color:#b9c8df;line-height:1.65;font-size:1.1rem;max-width:540px}
 .sky p{margin:24px auto 28px;color:#dfebff;text-wrap:balance;font-size:1.16rem}
 .actions{justify-content:center;gap:12px}
@@ -25,24 +35,25 @@ p{color:#b9c8df;line-height:1.65;font-size:1.1rem;max-width:540px}
 .cta{background:#abeaff;color:#06162a;gap:12px}
 .cta:hover{background:white;color:#06162a}
 .outline{background:#071628b3;box-shadow:inset 0 0 0 1px #ffffff47}
-.island{display:block;margin:42px auto 6px;width:min(100%,510px);filter:drop-shadow(0 14px 20px #00132d88);transition:transform .2s}
+.island{display:block;margin:42px auto 6px;width:min(100%,560px);filter:drop-shadow(0 14px 20px #00132d88);transition:transform .2s}
 .island:hover{transform:translateY(-4px)}
 img:not(.brand img){display:block;width:100%;height:auto}
+.island img{aspect-ratio:1260/165;object-fit:contain}
 small{color:white;text-shadow:0 1px 5px #000}
-.feature,.notch{display:grid;grid-template-columns:1fr 1.15fr;gap:8%;align-items:center;padding:100px 0}
+.feature,.notch{display:grid;grid-template-columns:1fr 1.5fr;gap:5%;align-items:center;padding:100px 0}
 b{font-size:.83rem;letter-spacing:.12em;color:#8fe8ff}
 h2{font-size:clamp(2.2rem,4vw,3.7rem);margin:18px 0 30px}
 #choices button{width:100%;padding:17px 18px;text-align:left;display:block;border-left:2px solid #243450}
 #choices button[aria-pressed=true]{border-color:#98ebff;background:linear-gradient(90deg,#112744,transparent)}
 strong{font-weight:650}
 #choices strong,.downloads strong{font-size:1.15rem}
-#choices span,.downloads span{display:block;color:#b4c5dd;line-height:1.55;margin-top:7px}
-figure{background:radial-gradient(ellipse at 50% 25%,#314069,#101d34);border-radius:32px;position:relative;padding:25px 20px 54px;aspect-ratio: .88;display:grid;align-items:center}
-figure img{max-width:464px;margin:auto}
+#choices span,.downloads span{color:#b4c5dd;line-height:1.55;margin-top:7px}
+figure{background:radial-gradient(ellipse at 50% 25%,#314069,#101d34);border-radius:32px;position:relative;padding:28px 24px 58px}
+figure img{aspect-ratio:1568/1108;object-fit:contain;object-position:top}
 figcaption{position:absolute;inset:auto 0 24px;color:#b4c5dd;font-size:.84rem;text-align:center}
 .notch,#download,footer{border-top:1px solid #20304a}
-.notch{grid-template-columns:1.3fr 1fr}
-.guide{display:inline-block;margin-top:22px;color:#9fe7ff;text-decoration:underline;text-underline-offset:5px}
+.notch{grid-template-columns:1.5fr 1fr}
+.guide{display:inline-grid!important;margin-top:22px;color:#9fe7ff;text-decoration:underline;text-underline-offset:5px}
 #download{text-align:center;padding:95px 0}
 #download p{margin:auto}
 .downloads{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:40px 0 15px}
@@ -54,7 +65,7 @@ footer strong{margin-right:auto}
 .feature,.notch,.downloads{grid-template-columns:1fr;gap:30px}
 .feature,.notch,#download{padding:60px 0}
 .notch img{order:2}
-figure{width:min(100%,510px);margin:auto}
+figure{width:100%}
 nav{gap:14px}nav a:nth-child(-n+2){display:none}
 .sky{padding-top:140px;min-height:720px;padding-bottom:150px}
 .sky p{font-size:1.05rem}
@@ -64,9 +75,9 @@ nav{gap:14px}nav a:nth-child(-n+2){display:none}
 h1{font-size:clamp(2.45rem,11vw,3.5rem)}
 .actions{flex-direction:column}.actions a{width:min(100%,310px);justify-content:center;padding:13px}
 .brand{font-size:1rem}.brand img{width:34px;height:34px}
-nav button{padding:6px 10px}
+#language{width:100px;padding:6px 26px 6px 10px}
 footer{flex-wrap:wrap;gap:18px}footer strong{width:100%}
 .island{margin-top:28px}
-figure{padding:12px 8px 52px}
+figure{padding:12px 8px 52px;border-radius:22px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.island{transition:none}}
