@@ -2,16 +2,21 @@
 <p align="center"><b>AI 額度，一眼掌握。</b><br>用頂部劉海或桌面小島查看 Claude、Codex 和 Antigravity 的剩餘額度、重置時間與任務進度。</p>
 <!-- project-badges -->
 <p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3b82f6?style=flat"></a>
-  <a href="https://github.com/jaylooloomi/quota-pebble/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/jaylooloomi/quota-pebble?style=flat&color=8b87de"></a>
-  <a href="#三步開始"><img alt="Windows and macOS downloads" src="https://img.shields.io/badge/platform-Windows%20%2B%20macOS-64748b?style=flat"></a>
-  <a href="#從原始碼執行"><img alt="Built with Electron and TypeScript" src="https://img.shields.io/badge/built%20with-Electron%20%2B%20TypeScript-487fa8?style=flat"></a>
-  <a href="#能做什麼"><img alt="Interface languages: Traditional Chinese, English, Japanese, Korean" src="https://img.shields.io/badge/UI-%E7%B9%81%E4%B8%AD%20%2F%20EN%20%2F%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%2F%20%ED%95%9C%EA%B5%AD%EC%96%B4-637e64?style=flat"></a>
-  <a href="https://github.com/jaylooloomi/quota-pebble/actions/workflows/build.yml"><img alt="View actual GitHub Actions results" src="https://img.shields.io/badge/CI-view%20runs-64748b?style=flat"></a>
+  <a href="LICENSE"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.37.1"><img alt="version: 1.37.1" src="https://img.shields.io/badge/version-1.37.1-informational"></a>
+  <a href="#三步開始"><img alt="platform: Windows | macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey"></a>
+  <a href="#從原始碼執行"><img alt="TypeScript: Electron" src="https://img.shields.io/badge/TypeScript-Electron-3178C6"></a>
+  <a href="https://docs.anthropic.com/en/docs/claude-code/overview"><img alt="Claude Code: supported" src="https://img.shields.io/badge/Claude%20Code-supported-D97757"></a>
+  <a href="https://developers.openai.com/codex/cli"><img alt="Codex: supported" src="https://img.shields.io/badge/Codex-supported-black"></a>
+  <a href="https://antigravity.google/"><img alt="Antigravity: supported" src="https://img.shields.io/badge/Antigravity-supported-4285F4"></a>
+  <a href="test"><img alt="tests: 458 passing" src="https://img.shields.io/badge/tests-458%20passing-brightgreen"></a>
+  <a href="README.md"><img alt="lang: English" src="https://img.shields.io/badge/lang-English-green"></a>
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW">產品首頁</a> · <a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW#preview">互動預覽</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe">下載 Windows x64 · v1.37.1</a> · <a href="README.md">English</a></p>
+<p align="center"><img src="docs/readme-notch/hero-banner-zh-TW.webp" alt="Quota Pebble 頂部劉海顯示時間與 Claude、Codex、Antigravity 額度（示範資料）" width="100%"></p>
+
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW">產品首頁</a> · <a href="https://jaylooloomi.github.io/quota-pebble/?lang=zh-TW#preview">互動預覽</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe">下載 Windows x64 · v1.37.1</a></p>
 
 <p align="center"><img src="docs/readme-notch/hero-zh-TW.jpg" alt="螢幕頂部的小劉海顯示時間與 Claude、Codex、Antigravity 額度，下方是展開後的六組帳號" width="100%"><br><sub>Windows 實際截圖 · 展示資料 · 背景為插圖</sub></p>
 
@@ -94,6 +99,6 @@ npm run test:coverage
 
 作者 Arthur Wang（[@jaylooloomi](https://github.com/jaylooloomi)）。歡迎透過 [Issues](https://github.com/jaylooloomi/quota-pebble/issues) 或 Pull Request 分享回饋與貢獻。
 
-本專案採用 [MIT 授權](LICENSE)。再散布時須保留原著作權及 MIT 授權聲明。[第三方聲明](THIRD_PARTY_NOTICES.md)
+本專案採用 [MIT 授權](LICENSE)：可自由使用、修改、商用，只要附上作者與來源連結即可。MIT 只適用本專案自有的程式碼，第三方元件照原授權保留。[第三方聲明](THIRD_PARTY_NOTICES.md)
 
 相關主題 · [claude-code](https://github.com/topics/claude-code) · [codex](https://github.com/topics/codex) · [antigravity](https://github.com/topics/antigravity) · [quota-monitor](https://github.com/topics/quota-monitor) · [desktop-widget](https://github.com/topics/desktop-widget) · [dynamic-island](https://github.com/topics/dynamic-island)

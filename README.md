@@ -2,16 +2,21 @@
 <p align="center"><b>Your AI quota, at a glance.</b><br>Track remaining quota, reset times and tasks for Claude, Codex and Antigravity from the top of your screen or a desktop island.</p>
 <!-- project-badges -->
 <p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3b82f6?style=flat"></a>
-  <a href="https://github.com/jaylooloomi/quota-pebble/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/jaylooloomi/quota-pebble?style=flat&color=8b87de"></a>
-  <a href="#get-started"><img alt="Windows and macOS downloads" src="https://img.shields.io/badge/platform-Windows%20%2B%20macOS-64748b?style=flat"></a>
-  <a href="#run-from-source"><img alt="Built with Electron and TypeScript" src="https://img.shields.io/badge/built%20with-Electron%20%2B%20TypeScript-487fa8?style=flat"></a>
-  <a href="#what-you-can-do"><img alt="Interface languages: Traditional Chinese, English, Japanese, Korean" src="https://img.shields.io/badge/UI-%E7%B9%81%E4%B8%AD%20%2F%20EN%20%2F%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%2F%20%ED%95%9C%EA%B5%AD%EC%96%B4-637e64?style=flat"></a>
-  <a href="https://github.com/jaylooloomi/quota-pebble/actions/workflows/build.yml"><img alt="View actual GitHub Actions results" src="https://img.shields.io/badge/CI-view%20runs-64748b?style=flat"></a>
+  <a href="LICENSE"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.37.1"><img alt="version: 1.37.1" src="https://img.shields.io/badge/version-1.37.1-informational"></a>
+  <a href="#get-started"><img alt="platform: Windows | macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey"></a>
+  <a href="#run-from-source"><img alt="TypeScript: Electron" src="https://img.shields.io/badge/TypeScript-Electron-3178C6"></a>
+  <a href="https://docs.anthropic.com/en/docs/claude-code/overview"><img alt="Claude Code: supported" src="https://img.shields.io/badge/Claude%20Code-supported-D97757"></a>
+  <a href="https://developers.openai.com/codex/cli"><img alt="Codex: supported" src="https://img.shields.io/badge/Codex-supported-black"></a>
+  <a href="https://antigravity.google/"><img alt="Antigravity: supported" src="https://img.shields.io/badge/Antigravity-supported-4285F4"></a>
+  <a href="test"><img alt="tests: 458 passing" src="https://img.shields.io/badge/tests-458%20passing-brightgreen"></a>
+  <a href="README.zh-TW.md"><img alt="lang: 繁體中文" src="https://img.shields.io/badge/lang-%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-green"></a>
 </p>
 <!-- /project-badges -->
 
-<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe">Download for Windows x64 · v1.37.1</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><img src="docs/readme-notch/hero-banner-en.webp" alt="Quota Pebble top notch showing the time and Claude, Codex and Antigravity quota, with demo data" width="100%"></p>
+
+<p align="center"><a href="https://jaylooloomi.github.io/quota-pebble/">Website</a> · <a href="https://jaylooloomi.github.io/quota-pebble/#preview">Interactive tour</a> · <a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe">Download for Windows x64 · v1.37.1</a></p>
 
 <p align="center"><img src="docs/readme-notch/hero-en.jpg" alt="The small notch at the top of the screen shows the time and the quota of Claude, Codex and Antigravity; below it the open notch shows six accounts" width="100%"><br><sub>Windows app screenshots with demo data · illustrated background</sub></p>
 
@@ -94,6 +99,6 @@ npm run test:coverage
 
 Created by Arthur Wang ([@jaylooloomi](https://github.com/jaylooloomi)). Feedback and contributions are welcome through [Issues](https://github.com/jaylooloomi/quota-pebble/issues) or pull requests.
 
-Licensed under [MIT](LICENSE). Redistribution requires retaining the original copyright and MIT permission notices. [Third-party notices](THIRD_PARTY_NOTICES.md)
+Licensed under [MIT](LICENSE): free to use, modify and use commercially, as long as you keep the author credit and a link to the source. MIT covers this project's own code only; third-party components keep their original licenses. [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 Topics · [claude-code](https://github.com/topics/claude-code) · [codex](https://github.com/topics/codex) · [antigravity](https://github.com/topics/antigravity) · [quota-monitor](https://github.com/topics/quota-monitor) · [desktop-widget](https://github.com/topics/desktop-widget) · [dynamic-island](https://github.com/topics/dynamic-island)
