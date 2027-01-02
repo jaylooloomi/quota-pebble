@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quota Pebble · AI quota monitor for Claude, Codex and Antigravity</title>
-<meta name="description" content="Track remaining AI quota, reset times and usage trends in a desktop widget for Claude, Codex and Antigravity. Free and open source.">
+<title>Agent Island · AI quota monitor for Claude, Codex and Antigravity</title>
+<meta name="description" content="Track remaining quota, reset times and tasks for Claude, Codex and Antigravity from a notch at the top of your screen or a desktop island. Free and open source.">
 <meta name="theme-color" content="#060f20">
 <link rel="icon" href="quota-pebble.png">
 <link rel="stylesheet" href="style.css">
@@ -12,42 +12,42 @@
 </head>
 <body>
 <header><div class="wrap">
-<a class="brand" href="#home"><img alt="" src="quota-pebble.png" width="42" height="42">Quota Pebble</a>
-<nav><a href="#preview" data-zh="功能預覽">Preview</a><a href="#download" data-zh="下載">Download</a><a href="https://github.com/jaylooloomi/quota-pebble">GitHub</a><button id="language" type="button">繁中</button></nav>
+<a class="brand" href="#home"><img alt="" src="quota-pebble.png" width="42" height="42">Agent Island</a>
+<nav><a href="#preview" data-t>Preview</a><a href="#download" data-t>Download</a><a href="https://github.com/jaylooloomi/agent-island">GitHub</a><select id="language" aria-label="Language"><option value="en">English</option><option value="zh-TW">繁體中文</option><option value="ja">日本語</option><option value="ko">한국어</option></select></nav>
 </div></header>
 <main id="home">
 <section class="sky">
-<h1 data-zh="還能用多少？|看一眼就知道。">Your AI quota,|at a glance.</h1>
-<p data-zh="在桌面小島查看 Claude、Codex 與 Antigravity 的剩餘額度和重置時間。">See what’s left in Claude, Codex and Antigravity and when each limit resets. Right on your desktop.</p>
-<div class="actions"><a class="cta" href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe"><svg viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M0 0h9v9H0zm11 0h9v9h-9zM0 11h9v9H0zm11 0h9v9h-9z"/></svg><span data-zh="下載 Windows 版">Download for Windows</span></a><a class="outline" href="#download" data-zh="其他版本">Other versions</a></div>
-<a href="#preview" class="island"><img src="compact-en.png" data-file="compact" width="464" height="76" alt="Claude 57%, Codex 69%, Antigravity 25%"></a>
-<small data-zh="示範資料 · 點選小島預覽">Demo data · Select the island to explore</small>
+<h1 data-t>Your AI quota,|at a glance.</h1>
+<p data-t>See what’s left in Claude, Codex and Antigravity and when each limit resets, from the top of your screen or a desktop island.</p>
+<div class="actions"><a class="cta" href="https://github.com/jaylooloomi/agent-island/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe"><svg viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M0 0h9v9H0zm11 0h9v9h-9zM0 11h9v9H0zm11 0h9v9h-9z"/></svg><span data-t>Download for Windows</span></a><a class="outline" href="#download" data-t>Other versions</a></div>
+<a href="#preview" class="island"><img src="compact-en.webp" data-file="compact" width="1260" height="165" alt="Claude 57%, Codex 69%, Antigravity 25%"></a>
+<small data-t>Demo data · Select the notch to explore</small>
 </section>
 <section class="wrap feature" id="preview">
-<div><b data-zh="功能預覽">PRODUCT TOUR</b>
-<h2 data-zh="掌握每次重置前的用量">Make each reset count.</h2>
+<div><b data-t>PRODUCT TOUR</b>
+<h2 data-t>Make each reset count.</h2>
 <div id="choices">
-<button data-view="quota" aria-pressed="true"><strong data-zh="查看剩餘額度">Check your limits</strong><span data-zh="展開小島，比較各服務的短期和每週額度，查看下一次重置時間。">Expand the island to compare short-term and weekly limits across services.</span></button>
-<button data-view="pacing" aria-pressed="false"><strong data-zh="安排使用配速">Pace your usage</strong><span data-zh="設定想保留的額度，判斷現在的使用速度能否撐到下次重置。">Set a reserve and see whether your current pace will last until the next reset.</span></button>
-<button data-view="stage" aria-pressed="false"><strong data-zh="開啟桌面夥伴">Meet your companion</strong><span data-zh="讓桌面寵物陪你工作。需要專注時，用 Ctrl / Command + Alt + Q 隱藏小島。">Keep a companion on your desktop. Hide the island with Ctrl / Command + Alt + Q when you need to focus.</span></button>
+<button data-view="quota" aria-pressed="true"><strong data-t>Check your limits</strong><span data-t>Open the notch to compare short-term and weekly limits across every account.</span></button>
+<button data-view="pacing" aria-pressed="false"><strong data-t>Pace your usage</strong><span data-t>Set a reserve and see whether your current pace will last until the next reset.</span></button>
+<button data-view="accounts" aria-pressed="false"><strong data-t>See every account</strong><span data-t>Add up to 20 Claude, Codex and Antigravity accounts. Their quotas show together, with no switching.</span></button>
 </div></div>
-<figure><img id="screen" src="quota-en.png" data-file="quota" alt="Quota Pebble quota panel"><figcaption data-zh="Windows 實際畫面 · v1.16.10 示範資料">Windows screenshot · v1.16.10 demo data</figcaption></figure>
+<figure><img id="screen" src="quota-en.webp" data-file="quota" width="1568" height="1108" alt="Check your limits"><figcaption data-t>App screens · v1.37.1 · demo data</figcaption></figure>
 </section>
 <section class="wrap notch">
-<img src="notch.png" alt="Top notch showing the remaining quota of six accounts, demo data" loading="lazy">
-<div><b data-zh="Windows · v1.37.1">WINDOWS · v1.37.1</b><h2 data-zh="把小島放到螢幕頂端">Dock at the top.</h2><p data-zh="在設定開啟「頂部劉海」。移入游標查看剩餘額度，點一下展開額度、帳號、任務、訊息和天氣。">Enable Top notch in Settings. Hover to see what is left. Click to open quotas, accounts, tasks, messages and weather.</p><a class="guide" href="https://github.com/jaylooloomi/quota-pebble/releases/tag/v1.37.1" data-zh="查看版本說明">Release notes</a></div>
+<img src="weather-en.webp" data-file="weather" width="1568" height="776" alt="Weather, demo data" loading="lazy">
+<div><b data-t>WINDOWS · v1.37.1</b><h2 data-t>Dock at the top.</h2><p data-t>On Windows, turn on Top notch in Settings. Hover to see what is left. Click to open quotas, accounts, tasks, messages and weather.</p><a class="guide" href="https://github.com/jaylooloomi/agent-island/releases/tag/v1.37.1" data-t>Release notes</a></div>
 </section>
 <section id="download" class="wrap">
-<b data-zh="MIT 授權 · 免費開源">FREE & OPEN SOURCE · MIT</b>
-<h2 data-zh="選擇桌面版本">Pick your desktop.</h2>
-<p data-zh="用量紀錄保留在裝置上，最多 90 天或 50 MiB。遠端任務監控需另行授權。">Usage history stays on your device for up to 90 days or 50 MiB. Remote task monitoring requires authorization.</p>
+<b data-t>FREE & OPEN SOURCE · MIT</b>
+<h2 data-t>Pick your desktop.</h2>
+<p data-t>Usage history stays on your device for up to 90 days or 50 MiB. Files up to v1.37.1 keep the former name, Quota Pebble.</p>
 <div class="downloads">
-<a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe"><strong>Windows x64</strong><span data-zh="v1.37.1 · 免安裝 EXE">v1.37.1 · Portable EXE</span></a>
-<a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.16.10/Quota.Pebble.1.16.10.macOS.arm64.zip"><strong>macOS · Apple silicon</strong><span data-zh="v1.16.10 · 舊版 ZIP">v1.16.10 · Earlier ZIP</span></a>
-<a href="https://github.com/jaylooloomi/quota-pebble/releases/download/v1.16.10/Quota.Pebble.1.16.10.macOS.x64.zip"><strong>macOS · Intel</strong><span data-zh="v1.16.10 · 舊版 ZIP">v1.16.10 · Earlier ZIP</span></a>
+<a href="https://github.com/jaylooloomi/agent-island/releases/download/v1.37.1/Quota.Pebble.1.37.1.Windows.x64.exe"><strong>Windows x64</strong><span data-t>v1.37.1 · Portable EXE</span></a>
+<a href="https://github.com/jaylooloomi/agent-island/releases/download/v1.16.10/Quota.Pebble.1.16.10.macOS.arm64.zip"><strong>macOS · Apple silicon</strong><span data-t>v1.16.10 · Earlier ZIP</span></a>
+<a href="https://github.com/jaylooloomi/agent-island/releases/download/v1.16.10/Quota.Pebble.1.16.10.macOS.x64.zip"><strong>macOS · Intel</strong><span data-t>v1.16.10 · Earlier ZIP</span></a>
 </div>
-<a class="guide" href="https://github.com/jaylooloomi/quota-pebble/releases" data-zh="查看所有版本與校驗碼">All releases and checksums</a>
+<a class="guide" href="https://github.com/jaylooloomi/agent-island/releases" data-t>All releases and checksums</a>
 </section>
 </main>
-<footer class="wrap"><strong>Quota Pebble</strong><a id="docs" href="https://github.com/jaylooloomi/quota-pebble#readme" data-zh="使用說明">Documentation</a><a href="https://github.com/jaylooloomi/quota-pebble/issues" data-zh="回報問題">Issues</a><a href="https://github.com/jaylooloomi/quota-pebble/blob/main/LICENSE">MIT</a></footer>
+<footer class="wrap"><strong>Agent Island</strong><a id="docs" href="https://github.com/jaylooloomi/agent-island#readme" data-t>Documentation</a><a href="https://github.com/jaylooloomi/agent-island/issues" data-t>Issues</a><a href="https://github.com/jaylooloomi/agent-island/blob/main/LICENSE">MIT</a></footer>
 </body></html>
