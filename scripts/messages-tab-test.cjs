@@ -1,4 +1,5 @@
 const {_electron}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
+const {stateUntil}=require('./state-until.cjs');
 async function checkFeedAlignment(page,sourceCount){
  await page.waitForFunction(count=>{
   const toolbar=document.querySelector('.messages-toolbar').getBoundingClientRect();
@@ -47,11 +48,11 @@ async function checkFeedAlignment(page,sourceCount){
  assert.ok(await p.locator('#feed-sources').evaluate(list=>list.scrollHeight>list.clientHeight),'long lists retain vertical scrolling');
  await p.locator('.feed-remove').last().click();
  await checkFeedAlignment(p,3);
- await p.locator('#feed-mute').check();await p.waitForFunction(async()=>(await quota.getState()).petMessages.muted);assert.equal(await p.locator('#feed-preview').isEnabled(),false);await p.locator('#feed-mute').uncheck();await p.waitForFunction(async()=>!(await quota.getState()).petMessages.muted);
- await p.locator('.feed-toggle').first().uncheck();await p.waitForFunction(async()=>!(await quota.getState()).petMessages.sources[0].enabled);assert.equal(await p.locator('.feed-toggle').first().isChecked(),false);
- await p.locator('.feed-toggle').first().check();await p.waitForFunction(async()=>(await quota.getState()).petMessages.sources[0].enabled);assert.equal(await p.locator('.feed-toggle').first().isChecked(),true);
- await p.locator('.feed-remove').first().click();await p.waitForFunction(async()=>(await quota.getState()).petMessages.sources.length===2);
- await p.locator('.feed-toggle').first().uncheck();await p.waitForFunction(async()=>!(await quota.getState()).petMessages.sources[0].enabled);
+ await p.locator('#feed-mute').check();await stateUntil(p,s=>s.petMessages.muted,'mute');assert.equal(await p.locator('#feed-preview').isEnabled(),false);await p.locator('#feed-mute').uncheck();await stateUntil(p,s=>!s.petMessages.muted,'unmute');
+ await p.locator('.feed-toggle').first().uncheck();await stateUntil(p,s=>!s.petMessages.sources[0].enabled,'the first source to pause');assert.equal(await p.locator('.feed-toggle').first().isChecked(),false);
+ await p.locator('.feed-toggle').first().check();await stateUntil(p,s=>s.petMessages.sources[0].enabled,'the first source to resume');assert.equal(await p.locator('.feed-toggle').first().isChecked(),true);
+ await p.locator('.feed-remove').first().click();await stateUntil(p,s=>s.petMessages.sources.length===2,'the source removal');
+ await p.locator('.feed-toggle').first().uncheck();await stateUntil(p,s=>!s.petMessages.sources[0].enabled,'the first source to pause');
  await p.locator('#settings-toggle').click();assert.equal(await p.locator('#messages-panel').isVisible(),false);assert.equal(await p.locator('#settings #pet-feeds').count(),0);await p.locator('#tab-messages').click();assert.equal(await p.locator('#messages-panel').isVisible(),true);
  assert.deepEqual(errors,[]);await app.close();app=await _electron.launch({...(process.env.QUOTA_PACKAGED_EXE?{executablePath:process.env.QUOTA_PACKAGED_EXE}:{}),args:[...(process.env.QUOTA_PACKAGED_EXE?[]:['.']),'--demo','--test-mode'],env});const restored=await app.firstWindow();await restored.waitForFunction(()=>window.quota);assert.equal((await restored.evaluate(()=>quota.getState())).petMessages.sources.length,2,'sources survive tab relocation and restart');console.log('PASS messages tab: four locales, hidden add form, Enter, HTTPS validation, source controls, mute/preview, keyboard and settings separation; demo only');
  assert.equal((await restored.evaluate(()=>quota.getState())).petMessages.sources[0].enabled,false,'paused source persists after restart');
